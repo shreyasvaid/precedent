@@ -1,28 +1,57 @@
-import { Suspense } from "react";
+import { asc } from "drizzle-orm";
 import { connection } from "next/server";
-import { checkDb } from "@/lib/health";
+import { choosePersona } from "@/app/actions";
+import { getDb } from "@/db/client";
+import { users } from "@/db/schema";
+import { getCurrentUser } from "@/lib/session";
+import { cx } from "@/components/ui";
 
-async function DbStatus() {
-  await connection(); // run per request, not at build time
-  const health = await checkDb();
-  return health.ok ? (
-    <p className="text-sm text-emerald-700">Database connected · server time {health.serverTime}</p>
-  ) : (
-    <p className="text-sm text-red-700">{health.error}</p>
-  );
-}
-
-export default function Home() {
+export default async function Home() {
+  await connection(); // per request: reads the database and the persona cookie
+  const [people, current] = await Promise.all([getDb().select().from(users).orderBy(asc(users.id)), getCurrentUser()]);
+  const groups = [
+    { label: "Submit ads", hint: "Marketers and affiliate managers", people: people.filter((p) => p.role === "submitter") },
+    { label: "Review ads", hint: "Compliance analysts", people: people.filter((p) => p.role === "reviewer") },
+  ];
   return (
-    <main className="mx-auto max-w-2xl px-6 py-16">
-      <h1 className="text-2xl font-semibold text-slate-900">Precedent</h1>
-      <p className="mt-2 text-slate-600">
-        Marketing compliance review for ClearPath Financial. Reviewers only read what&apos;s new.
+    <main className="mx-auto max-w-3xl px-6 py-12">
+      <h1 className="text-2xl font-semibold">Precedent</h1>
+      <p className="mt-3 text-[15px] leading-7 text-slate-700">
+        ClearPath&apos;s marketing compliance review, without the spreadsheet and the email threads. Marketers run a
+        pre-flight check that catches predictable mistakes before compliance sees the ad. Every sentence a reviewer
+        approves is remembered, so the next variant only shows reviewers what&apos;s new.
       </p>
-      <div className="mt-8 rounded border border-slate-200 p-4">
-        <Suspense fallback={<p className="text-sm text-slate-500">Checking database…</p>}>
-          <DbStatus />
-        </Suspense>
+      <p className="mt-3 text-sm text-slate-500">
+        This is a demo with fictional data. Pick a persona to continue; there&apos;s no real login.
+      </p>
+
+      <div className="mt-8 space-y-6">
+        {groups.map((g) => (
+          <section key={g.label}>
+            <h2 className="text-sm font-semibold text-slate-900">
+              {g.label} <span className="font-normal text-slate-500">· {g.hint}</span>
+            </h2>
+            <div className="mt-2 grid gap-2 sm:grid-cols-2">
+              {g.people.map((p) => (
+                <form key={p.id} action={choosePersona}>
+                  <input type="hidden" name="userId" value={p.id} />
+                  <button
+                    className={cx(
+                      "w-full rounded-md border bg-white px-3 py-2.5 text-left hover:border-teal-600",
+                      current?.id === p.id ? "border-teal-600 ring-1 ring-teal-600" : "border-slate-200",
+                    )}
+                  >
+                    <span className="block text-sm font-medium text-slate-900">{p.name}</span>
+                    <span className="block text-xs text-slate-500">
+                      {p.title}
+                      {p.affiliatePartners?.length ? ` · ${p.affiliatePartners.join(", ")}` : ""}
+                    </span>
+                  </button>
+                </form>
+              ))}
+            </div>
+          </section>
+        ))}
       </div>
     </main>
   );

@@ -38,6 +38,8 @@ export const users = pgTable("users", {
   name: text().notNull(),
   role: text({ enum: ROLES }).notNull(),
   submitterType: text({ enum: SUBMITTER_TYPES }),
+  title: text(), // job title shown on the persona picker
+  affiliatePartners: text().array(), // partners an affiliate manager submits for
 });
 
 export const assets = pgTable(
@@ -78,6 +80,9 @@ export const versions = pgTable(
     imageData: bytea(),
     imageMime: text(),
     textSource: text({ enum: TEXT_SOURCES }).notNull().default("pasted"),
+    // Null while the submitter is still editing; set when sent for review.
+    // A submitted version is frozen: edits after "request changes" create a new one.
+    submittedAt: timestamp({ withTimezone: true }),
     createdAt: createdAt(),
   },
   (t) => [uniqueIndex().on(t.assetId, t.versionNo)],

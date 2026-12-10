@@ -1,0 +1,31 @@
+import { CheckedFor } from "@/components/FindingsList";
+import { NewAssetForm } from "@/components/NewAssetForm";
+import { requireUser } from "@/lib/session";
+
+export default async function SubmitPage() {
+  const user = await requireUser("submitter");
+  return (
+    <main className="mx-auto max-w-6xl px-6 py-8">
+      <h1 className="text-lg font-semibold">New submission</h1>
+      <p className="mt-1 text-sm text-slate-600">
+        The pre-flight check runs before anything reaches compliance. Fix what it finds, then submit for review.
+      </p>
+      <div className="mt-6 grid gap-8 lg:grid-cols-[1fr_320px]">
+        <NewAssetForm
+          partners={user.submitterType === "affiliate_manager" ? (user.affiliatePartners ?? []) : null}
+          maxChars={Number(process.env.MAX_CONTENT_CHARS ?? 8000)}
+        />
+        <aside className="space-y-3 rounded-md border border-slate-200 bg-white p-4">
+          <h2 className="text-sm font-semibold">What happens next</h2>
+          <ol className="list-decimal space-y-1 pl-4 text-sm text-slate-600">
+            <li>Fixed rules check the copy in under a second.</li>
+            <li>Sentences compliance has already approved are recognized.</li>
+            <li>You fix any findings and re-run, then submit.</li>
+            <li>A reviewer only needs to read what&apos;s new.</li>
+          </ol>
+          <CheckedFor />
+        </aside>
+      </div>
+    </main>
+  );
+}
