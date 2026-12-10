@@ -12,7 +12,7 @@ function createDb() {
   if (!connectionString) {
     throw new Error("DATABASE_URL is not set");
   }
-  return drizzle({ client: new Pool({ connectionString }), schema });
+  return drizzle({ client: new Pool({ connectionString }), schema, casing: "snake_case" });
 }
 
 let instance: ReturnType<typeof createDb> | undefined;

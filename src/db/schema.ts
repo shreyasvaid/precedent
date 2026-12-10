@@ -1,2 +1,233 @@
-// Tables are added in M1 (see the data model in the build plan).
-export {};
+import { sql } from "drizzle-orm";
+import {
+  boolean,
+  customType,
+  index,
+  integer,
+  jsonb,
+  pgTable,
+  real,
+  text,
+  timestamp,
+  uniqueIndex,
+} from "drizzle-orm/pg-core";
+import { CHANNELS, PRODUCTS, SUBMITTER_TYPES } from "@/config/products";
+
+// Postgres bytea <-> Node Buffer, for uploaded creatives (capped at ~1 MB).
+const bytea = customType<{ data: Buffer }>({
+  dataType() {
+    return "bytea";
+  },
+});
+
+const id = () => integer().primaryKey().generatedAlwaysAsIdentity();
+const createdAt = () => timestamp({ withTimezone: true }).notNull().defaultNow();
+
+export const ROLES = ["submitter", "reviewer"] as const;
+export const ASSET_STATUSES = ["draft", "in_review", "changes_requested", "approved"] as const;
+export const RISK_LEVELS = ["low", "medium", "high"] as const;
+export const SEVERITIES = ["blocker", "major", "minor"] as const;
+export const CLAIM_MATCHES = ["matched", "numbers_changed", "new"] as const;
+export const REVIEWER_STATUSES = ["open", "accepted", "dismissed"] as const;
+export const DECISIONS = ["approved", "changes_requested"] as const;
+export const TEXT_SOURCES = ["pasted", "extracted", "extracted_edited"] as const;
+export const LLM_STATUSES = ["ok", "unavailable", "skipped"] as const;
+
+export const users = pgTable("users", {
+  id: id(),
+  name: text().notNull(),
+  role: text({ enum: ROLES }).notNull(),
+  submitterType: text({ enum: SUBMITTER_TYPES }),
+});
+
+export const assets = pgTable(
+  "assets",
+  {
+    id: id(),
+    title: text().notNull(),
+    product: text({ enum: PRODUCTS }).notNull(),
+    channel: text({ enum: CHANNELS }).notNull(),
+    submitterId: integer()
+      .notNull()
+      .references(() => users.id),
+    affiliatePartner: text(),
+    status: text({ enum: ASSET_STATUSES }).notNull().default("draft"),
+    riskLevel: text({ enum: RISK_LEVELS }).notNull().default("low"),
+    fastLane: boolean().notNull().default(false),
+    hasUpdateForSubmitter: boolean().notNull().default(false),
+    // When it entered the review queue (latest submission); drives queue age.
+    submittedAt: timestamp({ withTimezone: true }),
+    createdAt: createdAt(),
+    updatedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index().on(t.status), index().on(t.submitterId)],
+);
+
+export const versions = pgTable(
+  "versions",
+  {
+    id: id(),
+    assetId: integer()
+      .notNull()
+      .references(() => assets.id),
+    versionNo: integer().notNull(),
+    contentText: text().notNull(),
+    // sha256 over the text and (if present) the image bytes, so an approval
+    // binds to the exact creative.
+    contentHash: text().notNull(),
+    imageData: bytea(),
+    imageMime: text(),
+    textSource: text({ enum: TEXT_SOURCES }).notNull().default("pasted"),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex().on(t.assetId, t.versionNo)],
+);
+
+export const claims = pgTable(
+  "claims",
+  {
+    id: id(),
+    versionId: integer()
+      .notNull()
+      .references(() => versions.id),
+    idx: integer().notNull(),
+    spanStart: integer().notNull(),
+    spanEnd: integer().notNull(),
+    text: text().notNull(),
+    exactHash: text().notNull(),
+    templateHash: text().notNull(),
+    match: text({ enum: CLAIM_MATCHES }).notNull(),
+    precedentId: integer().references(() => precedents.id),
+  },
+  (t) => [index().on(t.versionId)],
+);
+
+export const findings = pgTable(
+  "findings",
+  {
+    id: id(),
+    versionId: integer()
+      .notNull()
+      .references(() => versions.id),
+    ruleId: text().notNull(),
+    source: text({ enum: ["fixed", "llm"] }).notNull(),
+    severity: text({ enum: SEVERITIES }).notNull(),
+    // Null span = document-level finding (e.g. "no unsubscribe link anywhere").
+    spanStart: integer(),
+    spanEnd: integer(),
+    quote: text(),
+    explanation: text().notNull(),
+    suggestedFix: text(),
+    confidence: real(),
+    reviewerStatus: text({ enum: REVIEWER_STATUSES }).notNull().default("open"),
+    dismissReason: text(),
+  },
+  (t) => [index().on(t.versionId)],
+);
+
+export const checkRuns = pgTable("check_runs", {
+  id: id(),
+  versionId: integer()
+    .notNull()
+    .references(() => versions.id),
+  llmStatus: text({ enum: LLM_STATUSES }).notNull(),
+  model: text(),
+  promptVersion: text(),
+  latencyMs: integer(),
+  unanchoredDropped: integer().notNull().default(0),
+  createdAt: createdAt(),
+});
+
+// One row each time a reviewer opens an item; feeds "minutes to decision".
+export const reviewOpens = pgTable("review_opens", {
+  id: id(),
+  assetId: integer()
+    .notNull()
+    .references(() => assets.id),
+  versionId: integer()
+    .notNull()
+    .references(() => versions.id),
+  reviewerId: integer()
+    .notNull()
+    .references(() => users.id),
+  openedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+});
+
+export const decisions = pgTable("decisions", {
+  id: id(),
+  assetId: integer()
+    .notNull()
+    .references(() => assets.id),
+  versionId: integer()
+    .notNull()
+    .references(() => versions.id),
+  contentHash: text().notNull(),
+  reviewerId: integer()
+    .notNull()
+    .references(() => users.id),
+  decision: text({ enum: DECISIONS }).notNull(),
+  note: text(),
+  createdAt: createdAt(),
+});
+
+export const precedents = pgTable(
+  "precedents",
+  {
+    id: id(),
+    exactHash: text().notNull(),
+    templateHash: text().notNull(),
+    product: text({ enum: PRODUCTS }).notNull(),
+    channelGroup: text().notNull(),
+    rateSheetVersion: text().notNull(),
+    exampleText: text().notNull(),
+    sourceDecisionId: integer()
+      .notNull()
+      .references(() => decisions.id),
+    sourceAssetId: integer()
+      .notNull()
+      .references(() => assets.id),
+    approvedBy: integer()
+      .notNull()
+      .references(() => users.id),
+    approvedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+    revokedAt: timestamp({ withTimezone: true }),
+    revokedBy: integer().references(() => users.id),
+    revokeReason: text(),
+  },
+  (t) => [
+    // At most one live precedent per exact sentence.
+    uniqueIndex("precedents_live_exact_hash")
+      .on(t.exactHash)
+      .where(sql`${t.revokedAt} is null`),
+    index().on(t.templateHash),
+  ],
+);
+
+// Append-only: UPDATE/DELETE are rejected by a trigger (see the custom migration).
+export const auditEvents = pgTable(
+  "audit_events",
+  {
+    id: id(),
+    assetId: integer().references(() => assets.id),
+    actorId: integer().references(() => users.id),
+    type: text().notNull(),
+    payload: jsonb().notNull().default({}),
+    // Filled by a BEFORE INSERT trigger once the hash chain is added (M6).
+    prevHash: text(),
+    hash: text(),
+    createdAt: createdAt(),
+  },
+  (t) => [index().on(t.assetId)],
+);
+
+export const llmCache = pgTable("llm_cache", {
+  key: text().primaryKey(),
+  response: jsonb().notNull(),
+  createdAt: createdAt(),
+});
+
+// Keys look like 'ip:<ip>:<minute>', 'llm:<minute>', 'llm:day:<date>'.
+export const rateLimits = pgTable("rate_limits", {
+  key: text().primaryKey(),
+  count: integer().notNull().default(0),
+});
