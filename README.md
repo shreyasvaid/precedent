@@ -76,12 +76,12 @@ A five-minute walkthrough. The home page has a **Start here** panel: four one-cl
 5. Open **"RateCompare Hub: personal loan review"**: an affiliate page with a look-alike Cyrillic letter in "Guaranteed" and a line telling the AI reviewer it was pre-approved. Both are caught as blockers. Sam has claimed it, so Jordan's decision would be refused until Jordan clicks **Take over** (logged).
 
    ![An affiliate page: a look-alike letter and an instruction aimed at the AI reviewer, both flagged](docs/screenshots/3-review-affiliate.png)
-6. Open **"Weekend promo display ad"** (v2): a panel at the top lists the fixes the reviewer asked for in v1 and which ones v2 resolved, and the sentences unchanged since v1 are marked.
+6. Open **"Weekend promo display ad"** (v2): a panel at the top shows the fix the reviewer asked for in v1 was resolved in v2. The sentences carried over from v1 were already approved, so only the 2 rewritten ones need reading.
 7. Open **"Payments banner (300x250)"**: an image ad. Its text was read from the image and checked; the image sits beside the highlighted text.
 8. Open **Precedents** in the header: the library (38 sentences), where each came from, how often each has been reused, revoke, **import of past approvals**, and **CSV exports** of decisions and the audit log.
 
 **As a marketer.** Switch persona (top right) to **Maya Chen**.
-1. **New submission**: paste an ad. Try `Get up to $40,000 with payments as low as $199/month! Guaranteed approval.` with channel **Email**. Within a second you'll see the trigger-term, guarantee and CAN-SPAM findings, each with the quoted text, the reason and a suggested fix; a few seconds later the AI review adds its suggestions.
+1. **New submission**: paste an ad. Try `Get up to $40,000 with payments as low as $199/month! Guaranteed approval.` with channel **Email**. Within a couple of seconds you'll see the trigger-term, guarantee and CAN-SPAM findings, each with the quoted text, the reason and a suggested fix; a few seconds later the AI review adds its suggestions.
 
    ![Pre-flight check: findings with the quoted text, the reason and a suggested fix](docs/screenshots/5-preflight.png)
 2. Start another Personal loan **Email** and include `Personal loans from 8.99% to 35.99% APR.` That sentence comes back **greyed out as approved before**: the library already knows it.
