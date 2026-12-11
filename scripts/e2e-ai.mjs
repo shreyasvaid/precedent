@@ -17,10 +17,24 @@ const ok = (cond, label) => {
   if (!cond) process.exitCode = 1;
 };
 
-// The action id comes from the build's manifest (the same id the browser bundle uses).
-const manifest = JSON.parse(readFileSync(new URL("../.next/server/server-reference-manifest.json", import.meta.url), "utf8"));
-const AI_ACTION = Object.entries(manifest.node).find(([, v]) => v.exportedName === "runAiCheck")?.[0];
-if (!AI_ACTION) throw new Error("runAiCheck not found in the build manifest; run npm run build first");
+// The action id: read it from the JavaScript the server actually ships to
+// browsers (ids differ between builds), falling back to the local build manifest.
+async function findAiActionId(pagePath, cookie) {
+  const html = await (await fetch(BASE + pagePath, { headers: { cookie } })).text();
+  const chunks = [...new Set([...html.matchAll(/src="(\/_next\/static\/[^"]+\.js)"/g)].map((m) => m[1]))];
+  for (const chunk of chunks) {
+    const js = await (await fetch(BASE + chunk)).text();
+    const m = js.match(/"([0-9a-f]{40,})",[^"]{0,80}"runAiCheck"/);
+    if (m) return m[1];
+  }
+  try {
+    const manifest = JSON.parse(readFileSync(new URL("../.next/server/server-reference-manifest.json", import.meta.url), "utf8"));
+    return Object.entries(manifest.node).find(([, v]) => v.exportedName === "runAiCheck")?.[0];
+  } catch {
+    return undefined;
+  }
+}
+let AI_ACTION;
 
 async function get(path, cookie = "") {
   const r = await fetch(BASE + path, { headers: { cookie }, redirect: "manual" });
@@ -45,6 +59,8 @@ async function login(name) {
 }
 // Calls runAiCheck(versionId, retry) like the client component does.
 async function runAi(path, versionId, cookie, retry = false) {
+  AI_ACTION ??= await findAiActionId(path, cookie);
+  if (!AI_ACTION) throw new Error("runAiCheck action id not found");
   const r = await fetch(BASE + path, {
     method: "POST",
     headers: { cookie, origin: BASE, "next-action": AI_ACTION, "content-type": "text/plain;charset=UTF-8", accept: "text/x-component" },
