@@ -51,7 +51,7 @@ BASE_URL=http://localhost:3100 node scripts/e2e-team.mjs       # home-page tour,
 
 # AI on (real model calls), with room in the per-IP limit for a test run
 RATE_LIMIT_PER_MIN=40 LLM_GLOBAL_PER_MIN=40 PORT=3101 npm run start:test
-BASE_URL=http://localhost:3101 node scripts/e2e-ai.mjs         # AI findings, one call per run, approval gate, injection pair (~4 model calls)
+BASE_URL=http://localhost:3101 node scripts/e2e-ai.mjs         # AI findings, one call per run, approval gate, injection pair (a few model calls)
 BASE_URL=http://localhost:3101 node scripts/e2e-image.mjs      # upload, extraction, image access, bad uploads, image-text comparison, image Fast lane (~10 calls)
 
 # Failure path: a server whose every model call times out

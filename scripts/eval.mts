@@ -151,7 +151,7 @@ if (mode === "full" || mode === "both") {
 const CAVEATS = `
 ## Caveats
 
-- **Small and self-labeled.** 28 cases, written and labeled by the same person who built the checks, before the eval was run. They are fairly clear-cut; real marketing copy is messier. Treat these numbers as a sanity check, not a benchmark. The larger regression corpora (48 compliant and 79 violating ads written by independent reviewers during development) are the better test of the fixed rules: 0 of 48 flagged, 72 of 79 caught.
+- **Small and self-labeled.** 28 cases, written and labeled by the same person who built the checks, before the eval was run. They are fairly clear-cut; real marketing copy is messier. Treat these numbers as a sanity check, not a benchmark. The larger regression corpora (48 compliant and 79 in-scope violating ads, written during code review separately from the rules) are the better test of the fixed rules: 0 of 48 flagged; every expected rule fired on 72 of the 79 violations, and 77 got at least one finding.
 - **Nothing was tuned on this set** (prompt, threshold and rules were fixed before it ran), so the dev/holdout split is only a consistency check.
 - **The AI misses here are provider failures, not judgment errors,** when they say "AI unavailable": the app treats those as "AI review unavailable" and shows a Retry button rather than reporting a clean ad.
 - **The model isn't deterministic** even at temperature 0, which is why the AI mode runs several times; in the app, answers are cached per exact prompt so re-checking unchanged copy is stable.

@@ -24,12 +24,12 @@
 
 **Workflow**
 - The `rate_limits` table keeps one row per IP per minute and is never cleaned up; off Vercel, the IP comes from headers a client could set (the global and daily caps still hold).
-- No reject decision, comments, SLA timers, assignment or notifications yet. The "New feedback" badge clears when the submitter opens the asset.
-- Opening the review page records a review-open row, and opening an asset clears its badge: both are writes during a page render.
+- No reject decision, comments, queue filters or keyboard shortcuts. Notifications are delivered to an in-app inbox; nothing is emailed.
+- Deadlines skip weekends but not holidays, and are computed in UTC. Claims are soft: anyone can take over (logged), and nothing auto-assigns new items.
+- The "New feedback" badge clears when the submitter opens the asset.
+- Opening the review page records a review-open row, opening an asset clears its badge, and opening the inbox marks its messages read: all writes during a page render.
 - **HTTP status codes while streaming:** pages render inside Suspense boundaries, so a not-found page or an in-page redirect (for example, the wrong role for a page) arrives with HTTP 200 and the 404 page or a client-side redirect. Requests with no valid cookie get a real 307 from `src/proxy.ts`.
 - **Log noise:** the first database connection opened inside a server action makes Next log a "blocking-prerender-crypto" error, because the Neon driver generates random bytes for its WebSocket handshake. The request succeeds; nothing reaches the user.
-
----
 
 **AI review**
 - The model's answers aren't fully deterministic, even at temperature 0: the same ad can get slightly different suggestions on different runs. Answers are cached by exact prompt, so re-checking unchanged copy is stable, and AI findings are only ever suggestions a reviewer accepts or dismisses.

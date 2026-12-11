@@ -1,6 +1,6 @@
 # Security
 
-Real authentication is out of scope. This section says what the build enforces and where that stops.
+Real authentication is out of scope. This document says what the build enforces and where that stops.
 
 **Identity and roles**
 - The demo has a persona picker with no login. Anyone with the URL can act as any persona, including a reviewer.
@@ -8,9 +8,11 @@ Real authentication is out of scope. This section says what the build enforces a
 - The role is looked up in the database on every page and server action. It is never read from the cookie. Server actions re-check the caller because they can be reached by a direct POST.
 - `src/proxy.ts` sends any request without a valid signed cookie to the picker with a real 307. It checks only the signature. Authorization happens in each page and action.
 - Submitters can see and edit only their own assets. Reviewers can open any asset but see only submitted versions.
+- Each persona's inbox shows only notifications addressed to them.
 
 **Separation of duties**
 - A reviewer cannot approve or request changes on an asset they submitted. This is checked on the server inside the decision transaction (`approvalBlockers` and `requestChangesBlockers` in `src/lib/review.ts`) and unit-tested.
+- Batch Fast lane approval runs the same check for every item.
 - In this build the role split already prevents it, because reviewers cannot submit. The check is a second layer.
 - This holds only **given an identity**. The persona picker is not identity: one person can switch personas and both submit and approve.
 
@@ -25,6 +27,8 @@ Real authentication is out of scope. This section says what the build enforces a
 - Every state change locks the asset row (`SELECT … FOR UPDATE`) and re-checks state inside the transaction. Revoking a precedent locks the affected assets first, in id order, before touching the precedent, so it can't deadlock with a submitter's re-check.
 - Revoking never rewrites sentence rows. A sentence matched to a revoked precedent is read as "new" everywhere (`effectiveMatch`), which also covers a check that was in flight during the revoke, and keeps old versions' history intact.
 - Double submits and two reviewers deciding at once cannot both succeed.
+- Claims add a workflow guard on top: a decision on an item another reviewer has claimed is refused until they take it over, which is logged. Claims are soft by design (anyone can take over), so they prevent accidental double work, not a determined reviewer.
+- Batch Fast lane approval decides each item in its own transaction, re-checking everything a single approval checks plus "still an exact resend".
 - Precedent inserts use `ON CONFLICT DO NOTHING`, so two approvals sharing a sentence both succeed with one precedent.
 - `scripts/e2e-hardening.mjs` tests these cases against a running server.
 
@@ -42,6 +46,7 @@ Real authentication is out of scope. This section says what the build enforces a
 - Control characters (such as NUL) are rejected in titles and copy and stripped from notes and reasons.
 - **Uploaded images** (`src/lib/image.ts`, `src/app/api/versions/[id]/image/route.ts`): accepted only if their bytes are PNG or JPEG, whatever the file name or claimed type, and at most `MAX_IMAGE_BYTES`. They're served only to the asset's submitter, or to reviewers once that version is submitted (another user gets a plain 404; a request with no persona cookie is redirected by the proxy), always with a `Content-Type` taken from the stored bytes, `nosniff`, `Content-Disposition: inline`, `no-store`, and a sandboxed `default-src 'none'` CSP, so an upload can never run as a page. Extracted text is untrusted like pasted copy and goes through every rule.
 - Content is rendered as text. No user HTML is rendered.
+- **Home-page tour links:** a tour step picks a persona and opens a page in one form post. The destination is checked against a per-role allow-list of same-site paths (`src/lib/tour.ts`, unit-tested with other sites, protocol-relative URLs and the other role's pages), so it can't be used as an open redirect.
 - Headers (`next.config.ts`):
   - `X-Frame-Options: DENY` and a CSP with `frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'`. There is no `script-src` policy.
   - `X-Content-Type-Options: nosniff` and `Referrer-Policy: strict-origin-when-cross-origin`.
@@ -52,13 +57,11 @@ Real authentication is out of scope. This section says what the build enforces a
 - Phrase rules tolerate punctuation splits.
 - Affiliates never get Fast lane.
 - Sentence fragments, sentences with a footnote marker or any finding, sentences in special Unicode forms, and every sentence in an asset with a `HIDDEN_TEXT` finding can never become precedents.
-- The structural controls for the AI pass (add-only, its silence never routes anything, only humans approve) are described under [AI design](design.md#ai-design-detail).
+- The structural controls for the AI pass (add-only, its silence never routes anything, only humans approve) are described under [AI design](design.md#ai-design).
 
 **Accepted risks in this build**
 - No real authentication.
 - **Shared demo state:** every visitor uses one database. Visitors can create assets, approve them, create precedents and revoke them, and those changes are visible to everyone until the demo is reset: nightly by Vercel Schedules, or by the owner (`POST /api/demo/reset` with `DEMO_RESET_TOKEN`; the schedule sends `CRON_SECRET`; either is compared in constant time, and secrets shorter than 16 characters are never accepted). The scheduled job calls a public route rather than a private scheduled function because the owner needs the same route by hand; it's protected the same way either way. The e2e scripts run against a separate test branch.
-- AI calls are rate-limited and budgeted (see [AI design](design.md#ai-design-detail)), but creating assets is not: anyone can add assets to the shared demo database. There is no URL fetching, so there is no SSRF surface.
+- AI calls are rate-limited and budgeted (see [AI design](design.md#ai-design)), but creating assets is not: anyone can add assets to the shared demo database. There is no URL fetching, so there is no SSRF surface.
 - A cross-origin server-action POST is blocked by Next's Origin check, but answered with a 500 rather than a 403.
 
----
-- **Home-page tour links:** a tour step picks a persona and opens a page in one form post. The destination is checked against a per-role allow-list of same-site paths (`src/lib/tour.ts`, unit-tested with other sites, protocol-relative URLs and the other role's pages), so it can't be used as an open redirect.
