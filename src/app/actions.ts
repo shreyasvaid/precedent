@@ -4,7 +4,7 @@
 // direct POST, not only through the UI. Every state change locks the asset row
 // and re-checks its state inside the transaction, so double clicks and two
 // reviewers acting at once can't both succeed.
-import { and, eq, inArray, isNull } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
@@ -14,27 +14,33 @@ import { getDb } from "@/db/client";
 import { assets, checkRuns, claims, decisions, findings, precedents, users, versions } from "@/db/schema";
 import { logAudit } from "@/lib/audit";
 import { assessVersions } from "@/lib/assessment";
-import { ActionError, latestCheckRun, latestVersion, lockAsset, recomputeAsset, saveCheck } from "@/lib/assets";
+import { ActionError, effectiveAiStatus, latestCheckRun, latestVersion, lockAsset, recomputeAsset, saveCheck } from "@/lib/assets";
 import { channelGroupOf, contentHash, precedentEligibility } from "@/lib/claims";
 import { parseId } from "@/lib/ids";
+import { readUploadedImage } from "@/lib/image";
+import { extractText } from "@/lib/llm/extract";
 import { anchorFindings } from "@/lib/llm/anchor";
-import { judge, llmEnabled, PROMPT_VERSION } from "@/lib/llm";
+import { judge, llmEnabled } from "@/lib/llm";
+import { PROMPT_VERSION } from "@/lib/llm/prompt";
 import { clientIp, takeLlmBudget } from "@/lib/ratelimit";
 import { loadPrecedentIndex, overlaps, preflight } from "@/lib/preflight";
+import { imageTextFindings } from "@/rules/image-text";
 import { approvalBlockers, DISMISS_REASONS, requestChangesBlockers } from "@/lib/review";
-import { encodeSession, getCurrentUser, SESSION_COOKIE } from "@/lib/session";
+import { encodeSession, getCurrentUser } from "@/lib/session";
+import { SESSION_COOKIE } from "@/lib/session-token";
 
-export type FormState = { error?: string; fieldErrors?: Record<string, string> } | undefined;
+// Values travel back with errors so the form doesn't lose what was typed.
+export type FormState = { error?: string; fieldErrors?: Record<string, string>; values?: Record<string, string> } | undefined;
 
 const MAX_CONTENT = Number(process.env.MAX_CONTENT_CHARS ?? 8000);
 
 // Control characters (NUL and friends, but not tabs or line breaks) can't be
 // stored in Postgres text and have no place in ad copy or notes.
-const CONTROL_CHARS = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g;
-const noControlChars = (s: string) => !/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/.test(s);
+const CONTROL_CHAR = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/;
+const noControlChars = (s: string) => !CONTROL_CHAR.test(s);
 
 function cleanText(value: FormDataEntryValue | null, max: number): string {
-  return String(value ?? "").replace(CONTROL_CHARS, "").trim().slice(0, max);
+  return String(value ?? "").replace(new RegExp(CONTROL_CHAR, "g"), "").trim().slice(0, max);
 }
 
 export async function choosePersona(formData: FormData) {
@@ -53,12 +59,19 @@ export async function choosePersona(formData: FormData) {
 
 // ---------------------------------------------------------------- submitter actions
 
-const contentField = z
-  .string({ error: "Paste the ad copy to check." })
-  .trim()
+// Browsers submit line breaks as \r\n; store \n so the same text always
+// hashes the same, however it arrived.
+const normalizeLineBreaks = (v: unknown) => (typeof v === "string" ? v.replace(/\r\n?/g, "\n") : v);
+
+const contentField = z.preprocess(
+  normalizeLineBreaks,
+  z
+    .string({ error: "Paste the ad copy to check." })
+    .trim()
   .min(1, "Paste the ad copy to check.")
   .max(MAX_CONTENT, `Keep it under ${MAX_CONTENT.toLocaleString()} characters.`)
-  .refine(noControlChars, "Remove the control characters from the copy.");
+    .refine(noControlChars, "Remove the control characters from the copy."),
+);
 
 const newAssetSchema = z.object({
   title: z
@@ -70,7 +83,8 @@ const newAssetSchema = z.object({
   product: z.enum(PRODUCTS, { error: "Pick a product." }),
   channel: z.enum(CHANNELS, { error: "Pick a channel." }),
   affiliatePartner: z.string().trim().optional(),
-  content: contentField,
+  // Optional when an image is uploaded: the text is then extracted from it.
+  content: z.string().optional(),
 });
 
 function fieldErrors(error: z.ZodError): Record<string, string> {
@@ -82,13 +96,30 @@ function fieldErrors(error: z.ZodError): Record<string, string> {
   return out;
 }
 
+type ImageRead = { ok: true; text: string } | { ok: false; message: string };
+
+// Reads the text in an uploaded image, with user-facing messages that say why
+// it didn't work.
+async function readImageText(image: { bytes: Buffer; mime: string }): Promise<ImageRead> {
+  if (!llmEnabled()) return { ok: false, message: "Reading text from images is switched off. Paste the copy instead." };
+  const budget = await takeLlmBudget(await clientIp());
+  if (!budget.ok) return { ok: false, message: "Too many AI requests right now. Paste the copy, or try again in a minute." };
+  const extracted = await extractText(image.bytes, image.mime);
+  if (extracted.status !== "ok") return { ok: false, message: "Reading the image failed. Try again, or paste the copy instead." };
+  const text = String(normalizeLineBreaks(extracted.text)).replace(new RegExp(CONTROL_CHAR, "g"), "").trim();
+  if (!text) return { ok: false, message: "No text was found in the image. Paste the copy instead." };
+  return { ok: true, text: text.slice(0, MAX_CONTENT) };
+}
+
 // Create a draft asset and run the pre-flight check on it.
 export async function createAndCheck(_prev: FormState, formData: FormData): Promise<FormState> {
   const user = await getCurrentUser();
   if (!user || user.role !== "submitter") return { error: "Pick a submitter persona first." };
 
-  const parsed = newAssetSchema.safeParse(Object.fromEntries(formData));
-  if (!parsed.success) return { fieldErrors: fieldErrors(parsed.error) };
+  const fields = Object.fromEntries([...formData.entries()].filter(([, v]) => typeof v === "string")) as Record<string, string>;
+  const values = { title: fields.title ?? "", product: fields.product ?? "", channel: fields.channel ?? "", affiliatePartner: fields.affiliatePartner ?? "", content: fields.content ?? "" };
+  const parsed = newAssetSchema.safeParse(fields);
+  if (!parsed.success) return { fieldErrors: fieldErrors(parsed.error), values };
   const input = parsed.data;
 
   // Submitter type comes from the user record, never from the form.
@@ -96,13 +127,44 @@ export async function createAndCheck(_prev: FormState, formData: FormData): Prom
   let affiliatePartner: string | null = null;
   if (submitterType === "affiliate_manager") {
     if (!input.affiliatePartner || !user.affiliatePartners?.includes(input.affiliatePartner)) {
-      return { fieldErrors: { affiliatePartner: "Pick one of your affiliate partners." } };
+      return { fieldErrors: { affiliatePartner: "Pick one of your affiliate partners." }, values };
     }
     affiliatePartner = input.affiliatePartner;
   }
 
+  // An image upload: PNG/JPEG by its bytes, size-capped. Its text is always read
+  // (one AI call, counted against the AI limits), so every check can compare the
+  // reviewed text with what the image says. With no pasted copy, the text read
+  // from the image becomes the text under review; with a pasted copy deck, the
+  // deck is reviewed and differences from the image are flagged.
+  const upload = formData.get("image");
+  let image: { bytes: Buffer; mime: string } | null = null;
+  if (upload instanceof File && upload.size > 0) {
+    const checked = await readUploadedImage(upload);
+    if (!checked.ok) return { fieldErrors: { image: checked.error }, values };
+    image = { bytes: checked.bytes, mime: checked.mime };
+  }
+  const pasted = String(normalizeLineBreaks(input.content ?? "")).trim();
+  let imageText: string | null = null;
+  if (image) {
+    const read = await readImageText(image);
+    if (read.ok) imageText = read.text;
+    else if (!pasted) return { fieldErrors: { image: read.message }, values };
+    // With a pasted deck, a failed read isn't fatal: the reviewer is told the
+    // image's own text wasn't compared.
+  }
+  const text = pasted || imageText || "";
+  const textSource: "pasted" | "extracted" = pasted ? "pasted" : "extracted";
+  const content = contentField.safeParse(text);
+  if (!content.success) {
+    return { fieldErrors: { content: image ? content.error.issues[0].message : "Paste the ad copy, or upload an image." }, values };
+  }
+  const copy = content.data;
+
   const index = await loadPrecedentIndex(input.product, input.channel);
-  const result = preflight({ text: input.content, product: input.product, channel: input.channel, submitterType }, index);
+  const ctx = { text: copy, product: input.product, channel: input.channel, submitterType };
+  const result = preflight(ctx, index);
+  if (imageText) result.findings.push(...imageTextFindings(ctx, imageText));
 
   const assetId = await getDb().transaction(async (tx) => {
     const [asset] = await tx
@@ -111,11 +173,25 @@ export async function createAndCheck(_prev: FormState, formData: FormData): Prom
       .returning({ id: assets.id });
     const [version] = await tx
       .insert(versions)
-      .values({ assetId: asset.id, versionNo: 1, contentText: input.content, contentHash: contentHash(input.content) })
+      .values({
+        assetId: asset.id,
+        versionNo: 1,
+        contentText: copy,
+        contentHash: contentHash(copy, image?.bytes),
+        imageData: image?.bytes ?? null,
+        imageMime: image?.mime ?? null,
+        imageText,
+        textSource,
+      })
       .returning({ id: versions.id });
     await saveCheck(tx, version.id, result);
     await recomputeAsset(tx, asset.id);
-    await logAudit(tx, { assetId: asset.id, actorId: user.id, type: "asset_created", payload: { title: input.title } });
+    await logAudit(tx, {
+      assetId: asset.id,
+      actorId: user.id,
+      type: "asset_created",
+      payload: { title: input.title, image: image ? { mime: image.mime, bytes: image.bytes.length } : null, textSource },
+    });
     await logAudit(tx, {
       assetId: asset.id,
       actorId: user.id,
@@ -149,10 +225,16 @@ export async function recheck(_prev: FormState, formData: FormData): Promise<For
   // The check itself is pure and runs before the transaction; the state is
   // re-verified under the lock before anything is written.
   const index = await loadPrecedentIndex(asset.product, asset.channel);
-  const result = preflight(
-    { text: content.data, product: asset.product, channel: asset.channel, submitterType: user.submitterType ?? "in_house" },
-    index,
-  );
+  const ctx = { text: content.data, product: asset.product, channel: asset.channel, submitterType: user.submitterType ?? "in_house" };
+  const result = preflight(ctx, index);
+  // Image assets: compare with what the image says (stored text, no model call).
+  const [imageRow] = await getDb()
+    .select({ imageText: versions.imageText })
+    .from(versions)
+    .where(eq(versions.assetId, asset.id))
+    .orderBy(desc(versions.versionNo))
+    .limit(1);
+  if (imageRow?.imageText) result.findings.push(...imageTextFindings(ctx, imageRow.imageText));
 
   try {
     await getDb().transaction(async (tx) => {
@@ -162,10 +244,21 @@ export async function recheck(_prev: FormState, formData: FormData): Promise<For
       const current = await latestVersion(tx, asset.id);
       let versionId: number;
       let versionNo: number;
+      // The creative image carries over; only the text is edited here.
+      const image = current?.imageData ?? null;
+      // Text read from the image stays "extracted" while it matches what was read;
+      // any difference makes it "extracted_edited" so the reviewer knows.
+      const textSource =
+        !current || current.textSource === "pasted"
+          ? ("pasted" as const)
+          : content.data === current.imageText
+            ? ("extracted" as const)
+            : ("extracted_edited" as const);
+      const values = { contentText: content.data, contentHash: contentHash(content.data, image), textSource };
       if (current && !current.submittedAt) {
         await tx
           .update(versions)
-          .set({ contentText: content.data, contentHash: contentHash(content.data) })
+          .set(values)
           .where(and(eq(versions.id, current.id), isNull(versions.submittedAt)));
         versionId = current.id;
         versionNo = current.versionNo;
@@ -173,7 +266,14 @@ export async function recheck(_prev: FormState, formData: FormData): Promise<For
         versionNo = (current?.versionNo ?? 0) + 1;
         const [created] = await tx
           .insert(versions)
-          .values({ assetId: asset.id, versionNo, contentText: content.data, contentHash: contentHash(content.data) })
+          .values({
+            assetId: asset.id,
+            versionNo,
+            ...values,
+            imageData: image,
+            imageMime: current?.imageMime ?? null,
+            imageText: current?.imageText ?? null,
+          })
           .returning({ id: versions.id });
         versionId = created.id;
       }
@@ -251,7 +351,8 @@ export async function setFindingStatus(formData: FormData) {
     const reason = z.enum(DISMISS_REASONS).safeParse(formData.get("reason"));
     if (!reason.success) redirect(`/review/${located.assetId}?error=dismiss-reason`);
     const note = cleanText(formData.get("reasonNote"), 300);
-    dismissReason = reason.data === "Other" && note ? `Other: ${note}` : reason.data;
+    if (reason.data === "Other" && !note) redirect(`/review/${located.assetId}?error=other-note`);
+    dismissReason = reason.data === "Other" ? `Other: ${note}` : reason.data;
   }
 
   try {
@@ -311,6 +412,7 @@ export async function decide(formData: FormData) {
               status: asset.status,
               versionSubmitted: Boolean(version.submittedAt),
               findings: versionFindings,
+              aiStatus: effectiveAiStatus(await latestCheckRun(tx, version.id)),
             })
           : requestChangesBlockers({
               reviewerId: reviewer.id,
@@ -441,8 +543,6 @@ export async function revokePrecedent(formData: FormData) {
 
 // ---------------------------------------------------------------- AI pass
 
-const STALE_RUN_MS = 60_000;
-
 // Runs the AI pass for a version after its page has loaded, so the fixed-rule
 // results show instantly. Advisory and add-only: it can add findings (raising
 // risk), never remove or downgrade fixed ones, and never approve anything.
@@ -465,8 +565,8 @@ export async function runAiCheck(rawVersionId: number, retry = false): Promise<v
   // Claim the run: only one request moves it to "running".
   const run = await latestCheckRun(db, versionId);
   if (!run) return;
-  const stale = run.llmStatus === "running" && (!run.startedAt || Date.now() - run.startedAt.getTime() > STALE_RUN_MS);
-  const claimable = run.llmStatus === "pending" || stale || (retry && run.llmStatus === "unavailable");
+  const status = effectiveAiStatus(run);
+  const claimable = run.llmStatus === "pending" || (status === "unavailable" && (retry || run.llmStatus === "running"));
   if (!claimable) return;
   const [claimed] = await db
     .update(checkRuns)
@@ -475,87 +575,108 @@ export async function runAiCheck(rawVersionId: number, retry = false): Promise<v
     .returning({ id: checkRuns.id });
   if (!claimed) return;
 
-  const finish = async (values: Partial<typeof checkRuns.$inferInsert>) => {
-    await db.update(checkRuns).set(values).where(and(eq(checkRuns.id, run.id), eq(checkRuns.llmStatus, "running")));
+  const refresh = () => {
     revalidatePath(`/assets/${row.asset.id}`);
     revalidatePath(`/review/${row.asset.id}`);
   };
+  const finish = async (values: Partial<typeof checkRuns.$inferInsert>) => {
+    await db.update(checkRuns).set(values).where(and(eq(checkRuns.id, run.id), eq(checkRuns.llmStatus, "running")));
+    refresh();
+  };
 
-  const budget = await takeLlmBudget(await clientIp());
-  if (!budget.ok) return finish({ llmStatus: "unavailable", error: budget.reason });
-
-  const [claimRows, fixedRows] = await Promise.all([
-    db.select().from(claims).where(eq(claims.versionId, versionId)),
-    db.select({ ruleId: findings.ruleId }).from(findings).where(and(eq(findings.versionId, versionId), eq(findings.source, "fixed"))),
-  ]);
-  const ordered = claimRows.sort((a, b) => a.idx - b.idx);
-  const result = await judge({
-    product: row.asset.product,
-    channel: row.asset.channel,
-    submitterType: row.submitterType ?? "in_house",
-    alreadyFlagged: [...new Set(fixedRows.map((f) => f.ruleId))],
-    sentences: ordered.map((c) => ({ text: c.text, isNew: c.match !== "matched" })),
-  });
-  if (result.status === "unavailable") {
-    return finish({ llmStatus: "unavailable", error: result.error, model: result.model, latencyMs: result.latencyMs });
-  }
-
-  const anchored = anchorFindings(
-    row.version.contentText,
-    ordered.map((c) => ({ start: c.spanStart, end: c.spanEnd, text: c.text })),
-    result.findings,
-    Number(process.env.LLM_MIN_CONFIDENCE ?? 0.6),
-  );
-  await db.transaction(async (tx) => {
-    await lockAsset(tx, row.asset.id);
-    // Discard the result if the copy changed while the model was thinking, or
-    // a newer check replaced this run.
-    const [now] = await tx.select({ contentHash: versions.contentHash }).from(versions).where(eq(versions.id, versionId));
-    const latest = await latestCheckRun(tx, versionId);
-    if (!now || now.contentHash !== row.version.contentHash || latest?.id !== run.id || latest.llmStatus !== "running") return;
-    await tx.delete(findings).where(and(eq(findings.versionId, versionId), eq(findings.source, "llm")));
-    if (anchored.findings.length) {
-      await tx.insert(findings).values(
-        anchored.findings.map((f) => ({
-          versionId,
-          ruleId: f.ruleId,
-          source: "llm" as const,
-          severity: f.severity,
-          spanStart: f.start,
-          spanEnd: f.end,
-          quote: f.quote,
-          explanation: f.explanation,
-          suggestedFix: f.suggestedFix,
-          confidence: f.confidence,
-        })),
-      );
-    }
-    await tx
-      .update(checkRuns)
-      .set({
-        llmStatus: "ok",
-        model: result.model,
-        promptVersion: PROMPT_VERSION,
-        latencyMs: result.latencyMs,
-        unanchoredDropped: anchored.unanchoredDropped,
-        error: null,
-      })
-      .where(eq(checkRuns.id, run.id));
-    await recomputeAsset(tx, row.asset.id);
-    await logAudit(tx, {
-      assetId: row.asset.id,
-      actorId: user.id,
-      type: "ai_check",
-      payload: {
-        versionNo: row.version.versionNo,
-        model: result.model,
-        cached: result.cached,
-        findings: anchored.findings.length,
-        unanchoredDropped: anchored.unanchoredDropped,
-        lowConfidenceDropped: anchored.lowConfidenceDropped,
+  try {
+    // The prompt marks sentences that effectively need review as [NEW]: a
+    // sentence whose precedent was revoked counts as new.
+    const [claimRows, fixedRows, assessments] = await Promise.all([
+      db.select().from(claims).where(eq(claims.versionId, versionId)),
+      db.select().from(findings).where(and(eq(findings.versionId, versionId), eq(findings.source, "fixed"))),
+      assessVersions(db, [versionId]),
+    ]);
+    const effective = new Map((assessments.get(versionId)?.claims ?? []).map((c) => [c.id, c.match]));
+    const ordered = claimRows.sort((a, b) => a.idx - b.idx);
+    const sentences = ordered.map((c) => ({ start: c.spanStart, end: c.spanEnd, text: c.text, isNew: (effective.get(c.id) ?? c.match) !== "matched" }));
+    const ip = await clientIp();
+    const result = await judge(
+      {
+        product: row.asset.product,
+        channel: row.asset.channel,
+        submitterType: row.submitterType ?? "in_house",
+        alreadyFlagged: [...new Set(fixedRows.map((f) => f.ruleId))],
+        sentences: sentences.map((s) => ({ text: s.text, isNew: s.isNew })),
       },
+      // Limits apply only to real model calls, not to cached answers.
+      () => takeLlmBudget(ip),
+    );
+    if (result.status === "unavailable") {
+      return await finish({ llmStatus: "unavailable", error: result.error, model: result.model, latencyMs: result.latencyMs });
+    }
+
+    const anchored = anchorFindings(row.version.contentText, sentences, result.findings, Number(process.env.LLM_MIN_CONFIDENCE ?? 0.6));
+    // Don't repeat what a fixed rule already flagged on the same text.
+    const fresh = anchored.findings.filter(
+      (f) => !fixedRows.some((x) => overlaps({ start: x.spanStart, end: x.spanEnd }, { start: f.start!, end: f.end! })),
+    );
+    await db.transaction(async (tx) => {
+      const asset = await lockAsset(tx, row.asset.id);
+      // Discard the result if the copy changed while the model was thinking, a
+      // newer check replaced this run, or the version was decided meanwhile.
+      const [now] = await tx.select({ contentHash: versions.contentHash }).from(versions).where(eq(versions.id, versionId));
+      const latest = await latestCheckRun(tx, versionId);
+      const [decided] = await tx.select({ id: decisions.id }).from(decisions).where(eq(decisions.versionId, versionId));
+      if (!asset || !now || now.contentHash !== row.version.contentHash || latest?.id !== run.id || latest.llmStatus !== "running") return;
+      if (decided) {
+        await tx.update(checkRuns).set({ llmStatus: "skipped" }).where(eq(checkRuns.id, run.id));
+        return;
+      }
+      await tx.delete(findings).where(and(eq(findings.versionId, versionId), eq(findings.source, "llm")));
+      if (fresh.length) {
+        await tx.insert(findings).values(
+          fresh.map((f) => ({
+            versionId,
+            ruleId: f.ruleId,
+            source: "llm" as const,
+            severity: f.severity,
+            spanStart: f.start,
+            spanEnd: f.end,
+            quote: f.quote,
+            explanation: f.explanation,
+            suggestedFix: f.suggestedFix,
+            confidence: f.confidence,
+          })),
+        );
+      }
+      await tx
+        .update(checkRuns)
+        .set({
+          llmStatus: "ok",
+          model: result.model,
+          promptVersion: PROMPT_VERSION,
+          latencyMs: result.latencyMs,
+          unanchoredDropped: anchored.unanchoredDropped,
+          error: null,
+        })
+        .where(eq(checkRuns.id, run.id));
+      await recomputeAsset(tx, row.asset.id);
+      await logAudit(tx, {
+        assetId: row.asset.id,
+        actorId: user.id,
+        type: "ai_check",
+        payload: {
+          versionNo: row.version.versionNo,
+          model: result.model,
+          cached: result.cached,
+          findings: fresh.length,
+          duplicatesOfRuleFindings: anchored.findings.length - fresh.length,
+          unanchoredDropped: anchored.unanchoredDropped,
+          lowConfidenceDropped: anchored.lowConfidenceDropped,
+        },
+      });
     });
-  });
-  revalidatePath(`/assets/${row.asset.id}`);
-  revalidatePath(`/review/${row.asset.id}`);
+    refresh();
+  } catch (err) {
+    // Never leave a run stuck in "running": record the failure so the page
+    // shows a Retry button instead of spinning.
+    console.error("AI pass failed:", (err as Error)?.name ?? "error");
+    await finish({ llmStatus: "unavailable", error: "provider_error" }).catch(() => undefined);
+  }
 }

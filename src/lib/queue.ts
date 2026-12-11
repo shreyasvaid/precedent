@@ -4,7 +4,7 @@ import { alias } from "drizzle-orm/pg-core";
 import { getDb } from "@/db/client";
 import { assets, claims, decisions, findings, precedents, reviewOpens, users, versions } from "@/db/schema";
 import { assessVersions } from "@/lib/assessment";
-import { latestCheckRun } from "@/lib/assets";
+import { latestCheckRun, latestVersionsByAsset } from "@/lib/assets";
 import { unchangedSince } from "@/lib/review";
 
 const RISK_ORDER = { high: 0, medium: 1, low: 2 } as const;
@@ -12,20 +12,13 @@ const RISK_ORDER = { high: 0, medium: 1, low: 2 } as const;
 export async function listQueue() {
   const db = getDb();
   const rows = await db
-    .select({ asset: assets, submitterName: users.name, submitterType: users.submitterType })
+    .select({ asset: assets, submitterName: users.name })
     .from(assets)
     .innerJoin(users, eq(users.id, assets.submitterId))
     .where(eq(assets.status, "in_review"));
   if (rows.length === 0) return [];
 
-  const versionRows = await db
-    .select({ id: versions.id, assetId: versions.assetId, versionNo: versions.versionNo })
-    .from(versions)
-    .where(inArray(versions.assetId, rows.map((r) => r.asset.id)));
-  const latest = new Map<number, { id: number; versionNo: number }>();
-  for (const v of versionRows) {
-    if (!latest.get(v.assetId) || v.versionNo > latest.get(v.assetId)!.versionNo) latest.set(v.assetId, v);
-  }
+  const latest = await latestVersionsByAsset(db, rows.map((r) => r.asset.id));
   const latestIds = [...latest.values()].map((v) => v.id);
   const [assessments, findingRows] = await Promise.all([
     assessVersions(db, latestIds),
@@ -36,7 +29,7 @@ export async function listQueue() {
   ]);
 
   return rows
-    .map(({ asset, submitterName, submitterType }) => {
+    .map(({ asset, submitterName }) => {
       const v = latest.get(asset.id)!;
       const assessment = assessments.get(v.id)!;
       const open = findingRows.filter((f) => f.versionId === v.id && f.status === "open");
@@ -46,7 +39,6 @@ export async function listQueue() {
         riskLevel: assessment.riskLevel,
         fastLane: assessment.fastLane,
         submitterName,
-        isAffiliate: submitterType === "affiliate_manager",
         versionNo: v.versionNo,
         totalSentences: assessment.total,
         needReview: assessment.needReview,
@@ -61,8 +53,6 @@ export async function listQueue() {
     );
 }
 
-export type QueueItem = Awaited<ReturnType<typeof listQueue>>[number];
-
 export async function getReviewDetail(assetId: number) {
   const db = getDb();
   const [row] = await db
@@ -71,7 +61,23 @@ export async function getReviewDetail(assetId: number) {
     .innerJoin(users, eq(users.id, assets.submitterId))
     .where(eq(assets.id, assetId));
   if (!row) return null;
-  const allVersions = await db.select().from(versions).where(eq(versions.assetId, assetId)).orderBy(asc(versions.versionNo));
+  // Every column except the image bytes, which are served separately.
+  const allVersions = await db
+    .select({
+      id: versions.id,
+      assetId: versions.assetId,
+      versionNo: versions.versionNo,
+      contentText: versions.contentText,
+      contentHash: versions.contentHash,
+      imageMime: versions.imageMime,
+      hasImageText: sql<boolean>`${versions.imageText} is not null`,
+      textSource: versions.textSource,
+      submittedAt: versions.submittedAt,
+      createdAt: versions.createdAt,
+    })
+    .from(versions)
+    .where(eq(versions.assetId, assetId))
+    .orderBy(asc(versions.versionNo));
   // Reviewers see the latest *submitted* version; an unsubmitted draft is the submitter's business.
   const submitted = allVersions.filter((v) => v.submittedAt);
   const current = submitted.at(-1) ?? null;
@@ -168,7 +174,8 @@ export async function queueMetrics() {
     from ${decisions} d
     join ${reviewOpens} o on o.version_id = d.version_id and o.reviewer_id = d.reviewer_id
     where d.created_at >= ${since} and o.opened_at <= d.created_at`);
-  const medianMinutes = timing.rows[0]?.minutes === null || timing.rows[0]?.minutes === undefined ? null : Number(timing.rows[0].minutes);
+  const minutes = timing.rows[0]?.minutes;
+  const medianMinutes = minutes === null || minutes === undefined ? null : Number(minutes);
 
   return { matchedShare, firstPass, medianMinutes, decided };
 }

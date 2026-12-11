@@ -8,6 +8,7 @@ const base: RiskInput = {
   claimMatches: ["matched"],
   hasHiddenText: false,
   matchesApprovedVersion: true,
+  reliesOnRevokedPrecedent: false,
 };
 
 describe("computeRisk", () => {
@@ -33,8 +34,12 @@ describe("computeRisk", () => {
     expect(computeRisk(base)).toEqual({ riskLevel: "low", fastLane: true });
   });
 
+  it("an exact resend still qualifies when some lines (headlines) never became precedents", () => {
+    expect(computeRisk({ ...base, claimMatches: ["new", "matched"] }).fastLane).toBe(true);
+  });
+
   it.each<[string, Partial<RiskInput>]>([
-    ["a sentence is new or changed", { claimMatches: ["matched", "numbers_changed"] }],
+    ["a sentence relies on a revoked precedent", { reliesOnRevokedPrecedent: true }],
     ["every sentence matches but not as one approved version (dropped or reordered)", { matchesApprovedVersion: false }],
     ["it comes from an affiliate", { isAffiliate: true }],
     ["any finding is open", { openFindings: [{ ruleId: "X", severity: "minor" }] }],

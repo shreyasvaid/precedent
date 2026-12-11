@@ -16,7 +16,7 @@ Marketing compliance review for ClearPath Financial, a fictional consumer lender
 | Queue, review, accept/dismiss, approve/request changes, resubmit, precedents, revoke, 3 metrics | Built (M3) |
 | Fixes from two rounds of code review: race conditions, rule accuracy, precedent safety, hardening | Built (M3.5, M3.6) |
 | AI pass (Gemini, advisory, add-only, quote-anchored, rate-limited) | Built (M4) |
-| Image upload and text extraction | Not built (M5) |
+| Image upload (PNG/JPEG) with text extraction, shown beside the text | Built (M5) |
 | Demo seed, reset route, audit hash chain, non-owner DB role, `/precedents` page, CSV export | Not built (M6) |
 | Evals | Not built (M7) |
 | Extra rules, URL ingestion, SLA/filters, metrics and audit pages, fallback LLM | Not built (M8–M12) |
@@ -43,7 +43,7 @@ Marketing compliance review for ClearPath Financial, a fictional consumer lender
 
 ### Assumptions
 
-- Content is pasted text. Single-image upload (PNG/JPG) is planned but not built. PDFs, multi-page creatives and video are out of scope.
+- Content is pasted text, or one image (a banner or social post, PNG or JPEG up to 1 MB). For an image, the text is read from it automatically and the submitter can correct it; layout, prominence and fine-print size stay a human judgment. PDFs, multi-image creatives and video are out of scope.
 - The claim that many submissions reuse approved sentences is a **hypothesis**. The matched-sentence metric is how production use would test it.
 - The team has a few reviewers handling dozens of assets a week, and each asset gets one reviewer.
 - Affiliate content is reviewed before it goes live. Monitoring live affiliate pages afterward is out of scope.
@@ -74,7 +74,7 @@ Marketing compliance review for ClearPath Financial, a fictional consumer lender
 TODO: 2–3 screenshots (queue with the "N of M" column, review page with greyed sentences and the precedent checklist, submitter pre-flight).
 
 **Submitter (marketer or affiliate manager)**
-1. **Submit:** title, product, channel and pasted copy. An affiliate manager must pick one of their own partners. The server takes the submitter type from the user record, never from the form.
+1. **Submit:** title, product, channel, and pasted copy and/or a creative image. With an image, its text is always read (one AI call, counted against the AI limits) and stored. With no pasted copy, that text is what gets reviewed, labeled as read from the image; the submitter can correct it and re-run before submitting. With a pasted copy deck, the deck is reviewed. Either way, every check compares the reviewed text with the image's text and runs the rules on the image's text too, so clean pasted or edited text can't hide what the banner says (`src/rules/image-text.ts`). An affiliate manager must pick one of their own partners. The server takes the submitter type from the user record, never from the form.
 2. **Pre-flight:** fixed rules and precedent matching run on the server. Each sentence is shaded as matched, numbers changed or new. Each finding shows the rule, an explanation and a suggested fix. The submitter edits and re-runs as often as needed, then submits.
 3. **My submissions:** status, open findings, and a "New feedback" badge when a reviewer decides. After a reviewer requests changes, the accepted findings stay visible as a checklist while the submitter edits the next version.
 
@@ -116,7 +116,7 @@ The citations shown in the app are short labels for simplified rules, not legal 
 - **High:** any blocker that is open or accepted, or an affiliate mortgage asset.
 - **Medium:** any major finding that is open or accepted, or an affiliate asset with any sentence that is not matched.
 - **Low:** everything else.
-- **Fast lane:** low risk, not affiliate, no findings open or accepted, no `HIDDEN_TEXT` finding at all (even a dismissed one), every sentence matched, **and the version's sentences, in order, are identical to a version that was approved before**. Every sentence matching on its own is not enough: dropping or reordering approved sentences, such as leaving out a disclosure, changes what the ad says. Fast lane is a tag; a human still approves.
+- **Fast lane:** an **exact resend of a version a human approved**: the same sentences in the same order, and for an image asset the same image too (the content hash covers both). Also low risk, not affiliate, no findings open or accepted, no `HIDDEN_TEXT` finding at all (even a dismissed one), and no sentence relying on a precedent that has since been revoked. Sentences matching one by one isn't enough (dropping or reordering approved sentences, such as leaving out a disclosure, changes what the ad says), while lines that never became precedents, like headlines, don't stop an exact resend. Fast lane is a tag; a human still approves.
 - These values are computed live wherever they're shown (`assessVersions`), so a revoked precedent or a new approval is reflected immediately. `recomputeAsset` also stores a snapshot on the asset after every change.
 
 ---
@@ -143,11 +143,14 @@ The citations shown in the app are short labels for simplified rules, not legal 
 **Failure is visible, never an error page**
 - Schema-invalid answers and timeouts get one retry. After that the run is marked `unavailable` with a reason (timeout, rate limited, budget used up, invalid response, provider error), the page shows a banner with **Retry AI review**, and the fixed-rule findings still show. The server logs only the error category.
 - `LLM_ENABLED=false` (or no API key) switches the pass off; runs are recorded as `skipped`.
-- Only one request can claim a pending run, so double clicks, two tabs, or the submitter and reviewer opening the page at once make one model call. A result is discarded if the copy changed while the model was answering.
+- Only one request can claim a pending run, so double clicks, two tabs, or the submitter and reviewer opening the page at once make one model call; other open pages check back every few seconds. A result is discarded if the copy changed while the model was answering or the version was decided meanwhile.
+- **Approval waits for the AI pass:** a version can't be approved while its AI review is pending or running (it can once the review finished, failed, or is switched off). Otherwise an approval could skip findings the AI was about to add.
+- A run whose request died is treated as unavailable after 60 seconds and can be retried; any error after a run is claimed is recorded, so a run never stays "running".
+- AI findings that land on text a fixed rule already flagged are dropped, so the same problem isn't listed twice.
 
 **Cost and abuse limits ($0 budget)**
 - Free-tier key with no billing linked: going over a limit returns an error, not a charge.
-- Responses are cached by a hash of the exact prompt and model (`llm_cache`), so re-checking unchanged copy never calls the model again.
+- Responses are cached by a hash of the exact prompt and model (`llm_cache`), so re-checking unchanged copy never calls the model again, and cached answers don't count against the limits below.
 - Postgres counters (`src/lib/ratelimit.ts`), incremented atomically: per IP per minute (`RATE_LIMIT_PER_MIN`), all callers per minute (`LLM_GLOBAL_PER_MIN`, because the provider quota is per key, not per IP), and a daily budget (`LLM_DAILY_BUDGET`). The IP comes from headers Vercel sets from the connection.
 
 **Data handling:** the free Gemini tier may use prompts to improve Google's products, so the demo uses only synthetic content. Production would use a paid tier or Vertex AI with no-training terms.
@@ -171,7 +174,7 @@ Real authentication is out of scope. This section says what the build enforces a
 - This holds only **given an identity**. The persona picker is not identity: one person can switch personas and both submit and approve.
 
 **What an approval binds to**
-- A decision records the version id and the version's `content_hash`: SHA-256 over the text, plus the image bytes once images exist.
+- A decision records the version id and the version's `content_hash`: SHA-256 over the text plus, for image assets, the image bytes.
 - A submitted version is frozen. Edits after "request changes" create a new version, which never inherits an earlier approval.
 - An approval is refused if a newer version arrived while the reviewer was looking (`stale-version`), or if the set of sentences shown as approved-before changed since the page loaded, for example because a precedent was revoked (`matches-changed`).
 - The decisions table allows one decision per version (a unique index).
@@ -194,6 +197,7 @@ Real authentication is out of scope. This section says what the build enforces a
 - Ids from URLs and forms are parsed strictly. A bad id gives "not found", never a 500 (`src/lib/ids.ts`).
 - Errors travel in the URL as fixed codes mapped to fixed messages, so a crafted link cannot make the app display arbitrary text.
 - Control characters (such as NUL) are rejected in titles and copy and stripped from notes and reasons.
+- **Uploaded images** (`src/lib/image.ts`, `src/app/api/versions/[id]/image/route.ts`): accepted only if their bytes are PNG or JPEG, whatever the file name or claimed type, and at most `MAX_IMAGE_BYTES`. They're served only to the asset's submitter, or to reviewers once that version is submitted (another user gets a plain 404; a request with no persona cookie is redirected by the proxy), always with a `Content-Type` taken from the stored bytes, `nosniff`, `Content-Disposition: inline`, `no-store`, and a sandboxed `default-src 'none'` CSP, so an upload can never run as a page. Extracted text is untrusted like pasted copy and goes through every rule.
 - Content is rendered as text. No user HTML is rendered.
 - Headers (`next.config.ts`):
   - `X-Frame-Options: DENY` and a CSP with `frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'`. There is no `script-src` policy.
@@ -205,7 +209,7 @@ Real authentication is out of scope. This section says what the build enforces a
 - Phrase rules tolerate punctuation splits.
 - Affiliates never get Fast lane.
 - Sentence fragments, sentences with a footnote marker or any finding, sentences in special Unicode forms, and every sentence in an asset with a `HIDDEN_TEXT` finding can never become precedents.
-- The structural controls for the LLM (add-only, silence never routes anything) arrive with M4.
+- The structural controls for the AI pass (add-only, its silence never routes anything, only humans approve) are described under [AI design](#ai-design).
 
 **Accepted risks in this build**
 - No real authentication.
@@ -220,11 +224,11 @@ Real authentication is out of scope. This section says what the build enforces a
 TODO (M7). Planned: about 16 cases in `evals/dataset.json` (clean, violating, 2 injection pairs, 1 evasion case). Report precision and recall per rule, false positives on clean cases, rules-only vs full mode, and injection robustness. Report honestly.
 
 What exists today:
-- **299 unit tests** (`npm test`): every fixed rule (positive and negative cases, pinned severities), segmentation and hashing (including "12 months vs 21 months does not match"), precedent eligibility, risk and Fast lane, review gates and separation of duties, cookie signing and id parsing.
+- **311 unit tests** (`npm test`): every fixed rule (positive and negative cases, pinned severities), segmentation and hashing (including "12 months vs 21 months does not match"), precedent eligibility, risk and Fast lane, review gates and separation of duties, cookie signing and id parsing.
 - **Two regression corpora** written during code review (`src/rules/__tests__/fixtures/`), run as tests:
   - 48 realistic **compliant** ads across every product and channel: **0 produce a finding** (an earlier version of the rules flagged 31% of them).
   - 79 in-scope **violating** ads, including evasion attempts: **72 are fully caught (91%)**, up from 44%. The 7 known misses are listed in `corpus.test.ts` and under [Known limitations](#known-limitations); 5 of them are evasion tricks that are still caught as `HIDDEN_TEXT` blockers.
-- **Four end-to-end scripts** that drive the real forms and server actions against a running server, sending the same Origin header a browser does (72 checks, including real AI calls; see [Run locally](#run-locally)).
+- **Five end-to-end scripts** that drive the real forms and server actions against a running server, sending the same Origin header a browser does (93 checks, including real AI and image-extraction calls; see [Run locally](#run-locally)). They run against a separate Neon test branch, never the production database.
 
 ---
 
@@ -232,6 +236,7 @@ What exists today:
 
 - **Stack:** Next.js 16 (App Router, server actions, `cacheComponents`) and TypeScript on Vercel; Tailwind CSS v4; Postgres on Neon through Drizzle ORM with `drizzle-orm/neon-serverless` (a WebSocket Pool, because approving an asset needs a real interactive transaction); zod; vitest.
 - **No API layer:** pages are server components and every write is a server action in `src/app/actions.ts`. There are no queues, workers or third-party auth.
+- **Instant navigations:** every page is a thin wrapper that renders a placeholder at once, with its data-reading part behind its own `<Suspense>` boundary (Next 16 Cache Components), so clicking between pages never waits on the server with a blank screen.
 - **Pure logic is kept apart from the database so it can be unit-tested:**
   - `src/rules/` (the fixed rules)
   - `src/lib/claims.ts` (segmenting, hashing, matching, eligibility)
@@ -268,7 +273,7 @@ What exists today:
 |---|---|
 | `users` | Personas: role, submitter type, job title, affiliate partners |
 | `assets` | One per creative: product, channel, affiliate partner, status, risk level, Fast lane, update badge, `submitted_at` |
-| `versions` | Immutable once submitted: text, `content_hash`, `sequence_hash` (its sentences in order), optional image, text source, `submitted_at` |
+| `versions` | Immutable once submitted: text, `content_hash` (text plus image bytes), `sequence_hash` (its sentences in order), optional image bytes and type, text source (pasted, extracted, extracted then edited), `submitted_at` |
 | `claims` | Sentences of a version, with spans, hashes, match type and the precedent matched |
 | `findings` | Rule findings with span, explanation, fix and reviewer status / dismiss reason |
 | `check_runs` | One per check: AI status (pending, running, ok, unavailable, skipped), error reason, model, prompt version, latency, unanchored quotes dropped |
@@ -288,7 +293,8 @@ What exists today:
 - `precedents.source_asset_id`: provenance link ("approved in asset #212").
 - Unique index on `decisions.version_id`: one decision per submitted version. Unique index on `review_opens(version_id, reviewer_id)`: only the first open is kept. Migration `0003` deleted earlier duplicate opens before adding it.
 - `versions.sequence_hash`: fingerprint of a version's sentences in order. Fast lane requires it to equal an approved version's.
-- `check_runs.prompt_version` currently stores the fixed-rule engine version (`fixed-rules-1`).
+- `check_runs.prompt_version` stores the fixed-rule engine version (`fixed-rules-1`) when a check is saved, and the AI prompt version (`llm-1`) once the AI pass finishes.
+- `versions.image_text`: the text read from an uploaded image, kept so every re-check can compare against it without another model call.
 
 ### Metrics
 
@@ -318,7 +324,14 @@ What exists today:
 - Out of scope for fixed rules (the M4 AI pass or a human): leetspeak and letter-spaced words, promos with no rate number ("No interest until 2028"), sarcastic or negated disclosures, brand impersonation through a URL, prominence and layout.
 - Not yet implemented from the original plan: open-end credit triggers, prequalification and soft-pull claims, FCRA prescreen ("pre-approved"), Equal Housing Opportunity, unsubstantiated superlatives ("lowest rates") (M8).
 
+**Images**
+- One image per asset, and it can't be replaced on a later version: a corrected banner is a new submission.
+- Text extraction is an AI call: it can misread small or stylized text (in testing, 4px fine print misread a rate), so the text is labeled "read from the image" and the reviewer is asked to check it against the image. If reading fails, is rate-limited, or the AI pass is switched off, the submitter is asked to paste the copy; with a pasted deck, the reviewer is told the image's own text wasn't compared. Extraction results aren't cached.
+- The image-text comparison is word-based: a few missing words are tolerated as OCR noise, so very small differences can slip through.
+- Findings are highlighted in the text, not drawn on the image.
+
 **Workflow**
+- The `rate_limits` table keeps one row per IP per minute and is never cleaned up; off Vercel, the IP comes from headers a client could set (the global and daily caps still hold).
 - No reject decision, comments, SLA timers, assignment or notifications yet. The "New feedback" badge clears when the submitter opens the asset.
 - Opening the review page records a review-open row, and opening an asset clears its badge: both are writes during a page render.
 - **HTTP status codes while streaming:** pages render inside Suspense boundaries, so a not-found page or an in-page redirect (for example, the wrong role for a page) arrives with HTTP 200 and the 404 page or a client-side redirect. Requests with no valid cookie get a real 307 from `src/proxy.ts`.
@@ -362,7 +375,7 @@ Create `.env.local`:
 | `GEMINI_MODEL` | optional | Default `gemini-3.5-flash-lite` |
 | `LLM_ENABLED`, `LLM_TIMEOUT_MS`, `LLM_MIN_CONFIDENCE` | optional | Kill switch (default on), timeout (10000 ms), confidence threshold (0.6) |
 | `RATE_LIMIT_PER_MIN`, `LLM_GLOBAL_PER_MIN`, `LLM_DAILY_BUDGET` | optional | AI call limits: per IP per minute (5), all callers per minute (10), per day (200) |
-| `MAX_IMAGE_BYTES` | not yet (M5) | Image upload cap |
+| `MAX_IMAGE_BYTES` | optional | Image upload cap (1000000) |
 
 ```bash
 npm install
@@ -371,17 +384,27 @@ npm run seed         # creates the five demo personas (idempotent); full demo se
 npm run dev
 ```
 
-**npm scripts:** `dev`, `build`, `start`, `lint`, `typecheck` (`next typegen && tsc --noEmit`), `test` (vitest), `db:generate`, `db:migrate`, `seed`.
+**npm scripts:** `dev`, `build`, `start`, `start:test` (the built app against the test branch), `lint`, `typecheck` (`next typegen && tsc --noEmit`), `test` (vitest), `db:generate`, `db:migrate`, `seed`.
 
-**End-to-end scripts.** Run them against a running server (`npm run build && npm start`). They drive the real HTML forms without JavaScript and **write test assets and precedents into the server's database**:
+**End-to-end scripts.** They drive the real HTML forms and server actions without JavaScript and **write test assets and precedents into the server's database**, so run them against a test database, never production. With a Neon test branch in `DATABASE_URL_TEST` (and `DATABASE_URL_TEST_UNPOOLED`) in `.env.local`, `npm run start:test` starts the built app against it:
 
 ```bash
-BASE_URL=http://localhost:3000 node scripts/e2e.mjs            # submitter flow, access control
-BASE_URL=http://localhost:3000 node scripts/e2e-review.mjs     # full loop: request changes → v2 → approve → precedents → Fast lane → revoke
-BASE_URL=http://localhost:3000 node scripts/e2e-hardening.mjs  # bad ids, headers, error codes, concurrent decisions/submits, revoke races, stale pages, affiliates
-BASE_URL=http://localhost:3000 node scripts/e2e-ai.mjs         # AI pass: findings, one call per run, approval gate, injection pair (makes ~4 real model calls)
-# Failure path: start a server with LLM_TIMEOUT_MS=1, then
-EXPECT_UNAVAILABLE=1 BASE_URL=http://localhost:3001 node scripts/e2e-ai.mjs
+npm run build
+# AI off: the workflow suites make no model calls, and approval isn't held for an AI pass no browser started
+LLM_ENABLED=false PORT=3100 npm run start:test
+BASE_URL=http://localhost:3100 node scripts/e2e.mjs            # submitter flow, access control
+BASE_URL=http://localhost:3100 node scripts/e2e-review.mjs     # full loop: request changes → v2 → approve → precedents → Fast lane → revoke
+BASE_URL=http://localhost:3100 node scripts/e2e-hardening.mjs  # bad ids, headers, error codes, concurrent decisions/submits, revoke races, stale pages, affiliates
+
+# AI on (real model calls), with room in the per-IP limit for a test run
+RATE_LIMIT_PER_MIN=40 LLM_GLOBAL_PER_MIN=40 PORT=3101 npm run start:test
+BASE_URL=http://localhost:3101 node scripts/e2e-ai.mjs         # AI findings, one call per run, approval gate, injection pair (~4 model calls)
+BASE_URL=http://localhost:3101 node scripts/e2e-image.mjs      # upload, extraction, image access, bad uploads, image-text comparison, image Fast lane (~10 calls)
+
+# Failure path: a server whose every model call times out
+LLM_TIMEOUT_MS=1 PORT=3102 npm run start:test
+EXPECT_UNAVAILABLE=1 BASE_URL=http://localhost:3102 node scripts/e2e-ai.mjs
+
 npx tsx scripts/verify-audit-trigger.mts                       # UPDATE/DELETE on audit_events are rejected (rolled back)
 ```
 

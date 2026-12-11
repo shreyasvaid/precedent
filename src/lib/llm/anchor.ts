@@ -10,7 +10,23 @@ import type { LlmFinding } from "./schema";
 
 export type AnchoredFinding = RuleFinding & { confidence: number };
 
-type Sentence = { start: number; end: number; text: string };
+type Sentence = { start: number; end: number; text: string; isNew?: boolean };
+
+const WORD = /[\p{L}\p{N}]/u;
+
+// Every place the quote appears, as a whole phrase (not inside a longer word).
+function occurrences(text: string, quote: string): number[] {
+  const found: number[] = [];
+  for (let at = text.indexOf(quote); at >= 0; at = text.indexOf(quote, at + 1)) {
+    const before = text[at - 1] ?? "";
+    const after = text[at + quote.length] ?? "";
+    const startsWord = WORD.test(quote[0]);
+    const endsWord = WORD.test(quote[quote.length - 1]);
+    if ((startsWord && WORD.test(before)) || (endsWord && WORD.test(after))) continue;
+    found.push(at);
+  }
+  return found;
+}
 
 // Light normalization for matching only: Unicode, case, whitespace and curly quotes.
 function light(s: string): string {
@@ -43,13 +59,21 @@ export function anchorFindings(
     }
     const quote = f.quote.replace(/^\[NEW\]\s*/, "").trim();
     let span: { start: number; end: number } | null = null;
+    // Prefer a place inside a sentence marked new: that's what the model was
+    // asked to judge. Then a place no earlier finding of this rule used.
+    const isNewAt = (pos: number) => sentences.some((s) => s.isNew && s.start <= pos && pos < s.end);
+    const used = (start: number, end: number) => findings.some((x) => x.ruleId === f.ruleId && x.start === start && x.end === end);
     // 1. Exact quote in the original text: highlight exactly that.
-    const at = quote.length >= MIN_QUOTE ? text.indexOf(quote) : -1;
-    if (at >= 0) span = { start: at, end: at + quote.length };
+    if (quote.length >= MIN_QUOTE) {
+      const spots = occurrences(text, quote).sort((a, b) => Number(isNewAt(b)) - Number(isNewAt(a)) || a - b);
+      const pick = spots.find((at) => !used(at, at + quote.length)) ?? spots[0];
+      if (pick !== undefined) span = { start: pick, end: pick + quote.length };
+    }
     // 2. Otherwise the quote must sit inside one sentence after light
     //    normalization: highlight that sentence.
     if (!span && light(quote).length >= MIN_QUOTE) {
-      const hit = sentences.find((s) => light(s.text).includes(light(quote)));
+      const hits = sentences.filter((s) => occurrences(light(s.text), light(quote)).length > 0).sort((a, b) => Number(Boolean(b.isNew)) - Number(Boolean(a.isNew)));
+      const hit = hits.find((s) => !used(s.start, s.end)) ?? hits[0];
       if (hit) span = { start: hit.start, end: hit.end };
     }
     if (!span) {

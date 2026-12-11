@@ -1,8 +1,12 @@
+import type { Metadata } from "next";
+import { Suspense } from "react";
+import { PageSkeleton } from "@/components/PageSkeleton";
 import { CheckedFor } from "@/components/FindingsList";
 import { NewAssetForm } from "@/components/NewAssetForm";
+import { MAX_IMAGE_BYTES } from "@/lib/image";
 import { requireUser } from "@/lib/session";
 
-export default async function SubmitPage() {
+async function SubmitContent() {
   const user = await requireUser("submitter");
   return (
     <main className="mx-auto max-w-6xl px-6 py-8">
@@ -14,6 +18,7 @@ export default async function SubmitPage() {
         <NewAssetForm
           partners={user.submitterType === "affiliate_manager" ? (user.affiliatePartners ?? []) : null}
           maxChars={Number(process.env.MAX_CONTENT_CHARS ?? 8000)}
+          maxImageBytes={MAX_IMAGE_BYTES}
         />
         <aside className="space-y-3 rounded-md border border-slate-200 bg-white p-4">
           <h2 className="text-sm font-semibold">What happens next</h2>
@@ -27,5 +32,21 @@ export default async function SubmitPage() {
         </aside>
       </div>
     </main>
+  );
+}
+
+export const metadata: Metadata = { title: "New submission · Precedent" };
+
+// The page itself renders instantly with a placeholder; its data-reading part
+// streams in behind a Suspense boundary close to the data (Next 16 instant
+// navigations: a client navigation shows the fallback at once).
+// Reading text from an uploaded image can take several seconds.
+export const maxDuration = 30;
+
+export default function SubmitPage() {
+  return (
+    <Suspense fallback={<PageSkeleton title="New submission" />}>
+      <SubmitContent />
+    </Suspense>
   );
 }

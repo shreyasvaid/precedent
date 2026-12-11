@@ -45,8 +45,10 @@ const RISK = {
   high: "text-red-700",
 } as const;
 
+const RISK_TEXT = { low: "Low risk", medium: "Medium risk", high: "High risk" } as const;
+
 export function RiskLabel({ risk }: { risk: keyof typeof RISK }) {
-  return <span className={cx("text-xs font-medium capitalize", RISK[risk])}>{risk} risk</span>;
+  return <span className={cx("text-xs font-medium", RISK[risk])}>{RISK_TEXT[risk]}</span>;
 }
 
 export function AssetMeta({ product, channel, partner }: { product: Product; channel: Channel; partner?: string | null }) {
@@ -66,4 +68,36 @@ export function timeAgo(date: Date | null | undefined): string {
   const hours = Math.round(minutes / 60);
   if (hours < 24) return `${hours}h ago`;
   return `${Math.round(hours / 24)}d ago`;
+}
+
+const TEXT_SOURCE = {
+  pasted: "Copy was pasted alongside the image. The image's own text was read and compared with it; differences are listed as findings.",
+  extracted: "Text read from the image automatically. Check it against the image.",
+  extracted_edited: "Text read from the image, then edited by the submitter. Check it against the image.",
+} as const;
+
+// The creative image beside its text, for image submissions.
+export function CreativeImage({
+  versionId,
+  textSource,
+  imageTextRead,
+}: {
+  versionId: number;
+  textSource: keyof typeof TEXT_SOURCE;
+  imageTextRead: boolean; // false if reading the image's text failed
+}) {
+  return (
+    <figure className="rounded-md border border-slate-200 bg-white p-3">
+      {/* eslint-disable-next-line @next/next/no-img-element -- served by our own authorized route, not optimizable */}
+      <img src={`/api/versions/${versionId}/image`} alt="Submitted creative" className="max-h-96 w-auto rounded border border-slate-100" />
+      <figcaption className="mt-2 text-xs text-slate-500">
+        Submitted creative. Layout, prominence and fine-print size aren&apos;t checked automatically; review them here.
+        <span className="mt-1 block text-amber-800">
+          {imageTextRead
+            ? TEXT_SOURCE[textSource]
+            : "The image's own text couldn't be read, so it wasn't compared with the copy. Check the image yourself."}
+        </span>
+      </figcaption>
+    </figure>
+  );
 }

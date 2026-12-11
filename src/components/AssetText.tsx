@@ -20,10 +20,10 @@ const MARK = {
   minor: "underline decoration-slate-400 decoration-dotted underline-offset-2",
 } as const;
 const SHADE = {
-  matched: "text-slate-400",
+  matched: "text-slate-500",
   numbers_changed: "bg-amber-50 text-slate-900 ring-1 ring-inset ring-amber-200",
   new: "text-slate-900",
-  unchanged: "text-slate-500 italic",
+  unchanged: "text-slate-600 italic",
 } as const;
 
 export function AssetText({ text, claims, findings }: { text: string; claims: ClaimSpan[]; findings: FindingSpan[] }) {
@@ -62,6 +62,9 @@ export function AssetText({ text, claims, findings }: { text: string; claims: Cl
           top && "text-slate-900",
         )}
       >
+        {claim && claim.spanStart === a && claim.match !== "new" && (
+          <span className="sr-only">{claim.match === "matched" ? "(approved before) " : "(approved before, numbers changed) "}</span>
+        )}
         {text.slice(a, b)}
         {endingHere.length > 0 && (
           <sup className="ml-0.5 select-none text-[10px] font-semibold text-slate-500">[{endingHere.join(",")}]</sup>
@@ -77,19 +80,23 @@ export function MatchLegend({
   needReview,
   unchanged = 0,
   previousVersionNo,
+  approved = false,
 }: {
   total: number;
   needReview: number;
   unchanged?: number;
   previousVersionNo?: number;
+  approved?: boolean; // the version shown was approved: nothing left to review
 }) {
   return (
-    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-500">
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-600">
       <span className="font-medium text-slate-800">
-        {needReview} of {total} sentence{total === 1 ? "" : "s"} need review
+        {approved
+          ? `${total} sentence${total === 1 ? "" : "s"}, approved`
+          : `${needReview} of ${total} sentence${total === 1 ? "" : "s"} need${needReview === 1 && total === 1 ? "s" : ""} review`}
       </span>
       <span>
-        <span className="text-slate-400">Grey</span> = approved before
+        <span className="text-slate-500">Grey</span> = approved before
       </span>
       <span>
         <span className="bg-amber-50 px-1 ring-1 ring-inset ring-amber-200">Amber box</span> = approved, numbers changed
@@ -97,7 +104,7 @@ export function MatchLegend({
       <span>Black = new</span>
       {unchanged > 0 && previousVersionNo && (
         <span>
-          <span className="italic text-slate-500">Italic</span> = new but unchanged since v{previousVersionNo} ({unchanged})
+          <span className="italic text-slate-600">Italic</span> = new but unchanged since v{previousVersionNo} ({unchanged})
         </span>
       )}
     </div>

@@ -1,16 +1,12 @@
 // Reading and writing assets, versions and check results.
-import { and, asc, desc, eq, inArray, isNull, ne } from "drizzle-orm";
-import { getDb } from "@/db/client";
+import { and, asc, desc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
+import { getDb, type Db, type Tx } from "@/db/client";
 import { assets, checkRuns, claims, decisions, findings, precedents, users, versions } from "@/db/schema";
 import { assessVersions } from "@/lib/assessment";
 import { sequenceHash } from "@/lib/claims";
 import type { PreflightResult } from "@/lib/preflight";
-import { overlaps } from "@/lib/preflight";
 import { llmEnabled } from "@/lib/llm";
 import { ENGINE_VERSION } from "@/rules";
-
-type Db = ReturnType<typeof getDb>;
-export type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 
 // Lock the asset row for the rest of the transaction. Every state change goes
 // through this, so concurrent requests (double clicks, two reviewers) run one
@@ -85,6 +81,22 @@ export async function saveCheck(tx: Tx, versionId: number, result: PreflightResu
   await tx.insert(checkRuns).values({ versionId, llmStatus: llmEnabled() ? "pending" : "skipped", model: null, promptVersion: ENGINE_VERSION });
 }
 
+// A run "running" for longer than this is assumed stuck (its request died) and
+// may be retried.
+export const STALE_RUN_MS = 60_000;
+
+export type AiStatus = "pending" | "running" | "ok" | "unavailable" | "skipped";
+
+// What a run's AI status effectively is right now: with the AI pass switched
+// off, unfinished runs are "skipped"; a run stuck in "running" is "unavailable".
+export function effectiveAiStatus(run: { llmStatus: AiStatus; startedAt: Date | null } | null): AiStatus {
+  if (!run) return "skipped";
+  const unfinished = run.llmStatus === "pending" || run.llmStatus === "running";
+  if (unfinished && !llmEnabled()) return "skipped";
+  if (run.llmStatus === "running" && (!run.startedAt || Date.now() - run.startedAt.getTime() > STALE_RUN_MS)) return "unavailable";
+  return run.llmStatus;
+}
+
 export async function latestCheckRun(db: Db | Tx, versionId: number) {
   const [run] = await db.select().from(checkRuns).where(eq(checkRuns.versionId, versionId)).orderBy(desc(checkRuns.id)).limit(1);
   return run ?? null;
@@ -126,6 +138,7 @@ export async function getAssetDetail(assetId: number) {
       submittedAt: versions.submittedAt,
       createdAt: versions.createdAt,
       hasImage: versions.imageMime,
+      hasImageText: sql<boolean>`${versions.imageText} is not null`,
     })
     .from(versions)
     .where(eq(versions.assetId, assetId))
@@ -162,21 +175,25 @@ export async function getAssetDetail(assetId: number) {
   return { asset, versions: allVersions, current, claims: shownClaims, findings: findingRows, decisions: decisionRows, submitter, checklist, assessment, aiRun };
 }
 
-export type AssetDetail = NonNullable<Awaited<ReturnType<typeof getAssetDetail>>>;
+// The newest version of each of these assets, keyed by asset id.
+export async function latestVersionsByAsset(db: Db, assetIds: number[]) {
+  const versionRows = await db
+    .select({ id: versions.id, assetId: versions.assetId, versionNo: versions.versionNo })
+    .from(versions)
+    .where(inArray(versions.assetId, assetIds));
+  const latest = new Map<number, { id: number; versionNo: number }>();
+  for (const v of versionRows) {
+    const prev = latest.get(v.assetId);
+    if (!prev || v.versionNo > prev.versionNo) latest.set(v.assetId, v);
+  }
+  return latest;
+}
 
 export async function listAssetsForSubmitter(userId: number) {
   const db = getDb();
   const rows = await db.select().from(assets).where(eq(assets.submitterId, userId)).orderBy(desc(assets.updatedAt));
   if (rows.length === 0) return [];
-  const versionRows = await db
-    .select({ id: versions.id, assetId: versions.assetId, versionNo: versions.versionNo })
-    .from(versions)
-    .where(inArray(versions.assetId, rows.map((r) => r.id)));
-  const latestByAsset = new Map<number, { id: number; versionNo: number }>();
-  for (const v of versionRows) {
-    const prev = latestByAsset.get(v.assetId);
-    if (!prev || v.versionNo > prev.versionNo) latestByAsset.set(v.assetId, v);
-  }
+  const latestByAsset = await latestVersionsByAsset(db, rows.map((r) => r.id));
   const latestIds = [...latestByAsset.values()].map((v) => v.id);
   const openRows = await db
     .select({ versionId: findings.versionId, severity: findings.severity })
@@ -193,5 +210,3 @@ export async function listAssetsForSubmitter(userId: number) {
     };
   });
 }
-
-export { overlaps };

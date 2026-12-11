@@ -1,12 +1,16 @@
+import type { Metadata } from "next";
+import { Suspense } from "react";
+import { PageSkeleton } from "@/components/PageSkeleton";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { decide } from "@/app/actions";
 import { AssetText, MatchLegend } from "@/components/AssetText";
 import { AiStatus } from "@/components/AiStatus";
+import { effectiveAiStatus } from "@/lib/assets";
 import { CheckedFor, FindingsList } from "@/components/FindingsList";
 import { orderFindings } from "@/components/findings";
 import { FindingControls, RevokeForm } from "@/components/ReviewControls";
-import { AssetMeta, button, cx, input, RiskLabel, StatusBadge, timeAgo } from "@/components/ui";
+import { AssetMeta, button, CreativeImage, cx, input, RiskLabel, StatusBadge, timeAgo } from "@/components/ui";
 import { numberChanges, precedentEligibility } from "@/lib/claims";
 import { overlaps } from "@/lib/preflight";
 import { getReviewDetail, recordReviewOpen } from "@/lib/queue";
@@ -19,7 +23,7 @@ const dateFmt = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric
 // The AI pass is triggered from this page as a server action; give it room.
 export const maxDuration = 30;
 
-export default async function ReviewPage({ params, searchParams }: PageProps<"/review/[id]">) {
+async function ReviewContent({ params, searchParams }: PageProps<"/review/[id]">) {
   const reviewer = await requireUser("reviewer");
   const [{ id }, query] = await Promise.all([params, searchParams]);
   const assetId = parseId(id);
@@ -39,7 +43,6 @@ export default async function ReviewPage({ params, searchParams }: PageProps<"/r
   if (inReview) await recordReviewOpen(asset.id, current.id, reviewer.id);
 
   const findings = orderFindings(detail.findings);
-  const live = findings.filter((f) => f.reviewerStatus !== "dismissed");
   const needReview = claims.filter((c) => c.match !== "matched").length;
   const unchanged = claims.filter((c) => c.match !== "matched" && c.unchangedFromPrevious).length;
   const blockers = approvalBlockers({
@@ -48,6 +51,7 @@ export default async function ReviewPage({ params, searchParams }: PageProps<"/r
     status: asset.status,
     versionSubmitted: Boolean(current.submittedAt),
     findings: detail.findings,
+    aiStatus: effectiveAiStatus(detail.aiRun),
   });
   const hasHiddenText = detail.findings.some((f) => f.ruleId === "HIDDEN_TEXT");
   const candidates = claims
@@ -89,12 +93,23 @@ export default async function ReviewPage({ params, searchParams }: PageProps<"/r
           </>
         )}
       </div>
-      {error && <p className="mt-3 rounded-md bg-red-50 p-2 text-sm text-red-800">{error}</p>}
+      {error && (
+        <p role="alert" className="mt-3 rounded-md bg-red-50 p-2 text-sm text-red-800">
+          {error}
+        </p>
+      )}
 
       <div className="mt-5 grid gap-6 lg:grid-cols-[1fr_400px]">
         <section className="space-y-4">
+          {current.imageMime && <CreativeImage versionId={current.id} textSource={current.textSource} imageTextRead={current.hasImageText} />}
           <div className="rounded-md border border-slate-200 bg-white p-4">
-            <MatchLegend total={claims.length} needReview={needReview} unchanged={unchanged} previousVersionNo={previous?.versionNo} />
+            <MatchLegend
+              total={claims.length}
+              needReview={needReview}
+              unchanged={unchanged}
+              previousVersionNo={previous?.versionNo}
+              approved={asset.status === "approved"}
+            />
             <div className="mt-3 border-t border-slate-100 pt-3">
               <AssetText text={current.contentText} claims={claims} findings={findings} />
             </div>
@@ -135,19 +150,20 @@ export default async function ReviewPage({ params, searchParams }: PageProps<"/r
         <aside className="space-y-4">
           <div>
             <h2 className="text-sm font-semibold">
-              Findings <span className="font-normal text-slate-500">({live.length} not dismissed)</span>
+              Findings <span className="font-normal text-slate-600">({findings.filter((f) => f.reviewerStatus === "open").length} open)</span>
             </h2>
             <div className="mt-2 space-y-2">
               {detail.aiRun && (
-            <AiStatus
-              versionId={current.id}
-              status={detail.aiRun.llmStatus}
-              error={detail.aiRun.error}
-              aiFindings={findings.filter((f) => f.source === "llm").length}
-              unanchoredDropped={detail.aiRun.unanchoredDropped}
-            />
-          )}
-              <FindingsList findings={findings} actions={inReview ? (f) => <FindingControls finding={f} /> : undefined} />
+                <AiStatus
+                  key={detail.aiRun.id}
+                  versionId={current.id}
+                  status={effectiveAiStatus(detail.aiRun)}
+                  error={detail.aiRun.error}
+                  aiFindings={findings.filter((f) => f.source === "llm").length}
+                  unanchoredDropped={detail.aiRun.unanchoredDropped}
+                />
+              )}
+              <FindingsList findings={findings} showRuleIds actions={inReview ? (f) => <FindingControls finding={f} /> : undefined} />
             </div>
           </div>
 
@@ -157,7 +173,7 @@ export default async function ReviewPage({ params, searchParams }: PageProps<"/r
               <input type="hidden" name="versionId" value={current.id} />
               <input type="hidden" name="matchedFingerprint" value={assessment.matchedFingerprint} />
               <h2 className="text-sm font-semibold">Decision</h2>
-              <textarea name="note" rows={3} className={input} placeholder="Note to the submitter (required to request changes unless you accepted a finding)" maxLength={2000} />
+              <textarea name="note" rows={3} aria-label="Note to the submitter" className={input} placeholder="Note to the submitter (required to request changes unless you accepted a finding)" maxLength={2000} />
 
               {candidates.length > 0 && (
                 <fieldset>
@@ -202,9 +218,22 @@ export default async function ReviewPage({ params, searchParams }: PageProps<"/r
                 : "Not in review."}
             </div>
           )}
-          <CheckedFor ai={detail.aiRun?.llmStatus === "ok"} />
+          <CheckedFor ai={effectiveAiStatus(detail.aiRun) === "ok"} />
         </aside>
       </div>
     </main>
+  );
+}
+
+export const metadata: Metadata = { title: "Review · Precedent" };
+
+// The page itself renders instantly with a placeholder; its data-reading part
+// streams in behind a Suspense boundary close to the data (Next 16 instant
+// navigations: a client navigation shows the fallback at once).
+export default function ReviewPage(props: PageProps<"/review/[id]">) {
+  return (
+    <Suspense fallback={<PageSkeleton title="Review" />}>
+      <ReviewContent {...props} />
+    </Suspense>
   );
 }

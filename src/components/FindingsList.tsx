@@ -1,9 +1,13 @@
 import { FIXED_RULES } from "@/rules";
+import { IMAGE_TEXT_MISMATCH } from "@/rules/image-text";
 import { LLM_RULES } from "@/rules/llm-rules";
 import type { ReactNode } from "react";
 import { cx, SeverityBadge } from "./ui";
 
-const RULE_TITLES = new Map<string, string>([...FIXED_RULES, ...LLM_RULES].map((r) => [r.id, r.title]));
+const RULE_TITLES = new Map<string, string>([...FIXED_RULES, ...LLM_RULES, IMAGE_TEXT_MISMATCH].map((r) => [r.id, r.title]));
+
+// "High" / "Medium" reads better than a percentage next to "unverified".
+const confidenceLabel = (c: number) => (c >= 0.85 ? "high confidence" : "medium confidence");
 
 export type ListedFinding = {
   id: number;
@@ -23,9 +27,11 @@ export type ListedFinding = {
 export function FindingsList({
   findings,
   actions,
+  showRuleIds = false,
 }: {
   findings: ListedFinding[];
   actions?: (finding: ListedFinding) => ReactNode; // reviewer controls, rendered under each finding
+  showRuleIds?: boolean; // rule ids help reviewers; marketers see the plain title
 }) {
   if (findings.length === 0) {
     return <p className="text-sm text-slate-600">No findings from the checks listed below.</p>;
@@ -38,11 +44,11 @@ export function FindingsList({
             <span className="text-xs font-semibold text-slate-500">[{f.n}]</span>
             <SeverityBadge severity={f.severity} />
             <span className="text-sm font-medium text-slate-900">{RULE_TITLES.get(f.ruleId) ?? f.ruleId}</span>
-            <span className="font-mono text-[11px] text-slate-400">{f.ruleId}</span>
+            {showRuleIds && <span className="font-mono text-[11px] text-slate-500">{f.ruleId}</span>}
             {f.spanStart === null && <span className="text-xs text-slate-500">· whole asset</span>}
             {f.source === "llm" && (
               <span className="text-xs text-violet-700">
-                · AI suggestion, unverified{typeof f.confidence === "number" ? ` (${Math.round(f.confidence * 100)}% confidence)` : ""}
+                · AI suggestion, unverified{typeof f.confidence === "number" ? ` (${confidenceLabel(f.confidence)})` : ""}
               </span>
             )}
             {f.reviewerStatus !== "open" && (
@@ -68,16 +74,17 @@ export function FindingsList({
 
 export function CheckedFor({ ai = false }: { ai?: boolean }) {
   return (
-    <p className="text-xs leading-5 text-slate-500">
-      <span className="font-medium text-slate-600">Checked for:</span> {FIXED_RULES.map((r) => r.title).join("; ")}.{" "}
+    <p className="text-xs leading-5 text-slate-600">
+      <span className="font-medium text-slate-700">Checked for:</span> {FIXED_RULES.map((r) => r.title).join("; ")}.{" "}
       {ai && (
         <>
-          <span className="font-medium text-slate-600">AI-assisted (advisory):</span> {LLM_RULES.map((r) => r.title.toLowerCase()).join("; ")}.{" "}
+          <span className="font-medium text-slate-700">AI suggestions (a human decides):</span>{" "}
+          {LLM_RULES.map((r) => r.title.toLowerCase()).join("; ")}.{" "}
         </>
       )}
-      <span className="font-medium text-slate-600">Not checked:</span> images, layout, how conspicuous disclosures are
-      {ai ? "" : ", and overall impression"} (the reviewer judges these). These rules are a simplified, representative set
-      for this demo, not legal advice.
+      <span className="font-medium text-slate-700">Not checked automatically:</span> image layout and visuals, how
+      conspicuous disclosures are, and the overall impression, which the reviewer judges. These rules are a simplified,
+      representative set for this demo, not legal advice.
     </p>
   );
 }

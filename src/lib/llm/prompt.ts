@@ -44,8 +44,9 @@ function rateSheetSummary(product: Product): string {
 }
 
 // The content can't close the delimiter early: "</content>" inside it is defused.
+// Also catches full-width brackets and attributes ("＜/content＞", "</content x>").
 function defuse(text: string): string {
-  return text.replace(/<\s*\/?\s*content\s*>/gi, (m) => m.replace("<", "‹"));
+  return text.replace(/[<\uFF1C]\s*\/?\s*content\b[^>\uFF1E]*[>\uFF1E]/gi, (m) => "‹" + m.slice(1));
 }
 
 export function buildUserMessage(input: PromptInput): string {

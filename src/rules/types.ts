@@ -24,7 +24,7 @@ export type Rule = {
   id: string;
   title: string;
   severity: Severity;
-  source: string; // short citation label, shown on the rules page
+  source: string; // short citation label for the rule's basis, e.g. "Reg Z §1026.24(d)"
   description: string;
   appliesTo: (ctx: RuleContext) => boolean;
   check: (ctx: RuleContext) => RuleFinding[];

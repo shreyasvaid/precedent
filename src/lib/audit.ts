@@ -1,8 +1,5 @@
 import { auditEvents } from "@/db/schema";
-import type { getDb } from "@/db/client";
-
-type Db = ReturnType<typeof getDb>;
-type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
+import type { Db, Tx } from "@/db/client";
 
 // Append-only: the table rejects UPDATE/DELETE at the database level.
 export async function logAudit(

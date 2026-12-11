@@ -73,7 +73,7 @@ r = await post(assetPath, { ...formFields(page.html, "Re-run check"), content: f
 ok(r.status === 200, "re-run check responds");
 page = await get(assetPath);
 t = text(page.html);
-ok(/Findings \( ?0 open\)/.test(t) && t.includes("v1"), "after the fix: 0 open findings, still v1 (draft edited in place)");
+ok(/Findings \( ?0 to address\)/.test(t) && t.includes("v1"), "after the fix: 0 open findings, still v1 (draft edited in place)");
 
 // 4. Submit for review
 r = await post(assetPath, formFields(page.html, "Submit for review"));

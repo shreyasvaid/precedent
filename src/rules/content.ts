@@ -185,5 +185,3 @@ export const hiddenText: Rule = {
     return findings;
   },
 };
-
-export const contentRules = [prohibitedGuarantee, hiddenText];

@@ -36,7 +36,13 @@ export function FindingControls({ finding }: { finding: ListedFinding }) {
             </option>
           ))}
         </select>
-        <input name="reasonNote" placeholder="note (for Other)" className="w-28 rounded border border-slate-300 px-1 py-0.5 text-xs" maxLength={300} />
+        <input
+          name="reasonNote"
+          placeholder="note (needed for Other)"
+          aria-label="Dismiss note (needed when the reason is Other)"
+          className="w-36 rounded border border-slate-300 px-1 py-0.5 text-xs"
+          maxLength={300}
+        />
         <button className={`${small} border-slate-300 text-slate-700 hover:bg-slate-50`}>Dismiss</button>
       </form>
     </div>
@@ -46,11 +52,14 @@ export function FindingControls({ finding }: { finding: ListedFinding }) {
 export function RevokeForm({ precedentId, assetId }: { precedentId: number; assetId: number }) {
   return (
     <details className="mt-1">
-      <summary className="cursor-pointer text-xs text-slate-500 hover:text-slate-800">Revoke this precedent</summary>
+      <summary className="cursor-pointer text-xs text-slate-600 hover:text-slate-800">Revoke this precedent</summary>
+      <p className="mt-1 text-xs text-slate-600">
+        The sentence stops counting as approved everywhere: assets in progress that reuse it go back to needing review.
+      </p>
       <form action={revokePrecedent} className="mt-1 flex gap-1">
         <input type="hidden" name="precedentId" value={precedentId} />
         <input type="hidden" name="assetId" value={assetId} />
-        <input name="reason" required maxLength={300} placeholder="Why? (logged)" className={`${input} py-0.5 text-xs`} />
+        <input name="reason" required maxLength={300} placeholder="Why? (logged)" aria-label="Reason for revoking (logged)" className={`${input} py-0.5 text-xs`} />
         <button className={`${button.secondary} py-0.5 text-xs`}>Revoke</button>
       </form>
     </details>

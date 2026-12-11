@@ -1,5 +1,11 @@
+import type { Metadata } from "next";
+import { Suspense } from "react";
+import { PageSkeleton } from "@/components/PageSkeleton";
 import Link from "next/link";
 import { AssetMeta, cx, RiskLabel, timeAgo } from "@/components/ui";
+import { eq } from "drizzle-orm";
+import { getDb } from "@/db/client";
+import { assets } from "@/db/schema";
 import { parseId } from "@/lib/ids";
 import { listQueue, queueMetrics } from "@/lib/queue";
 import { requireUser } from "@/lib/session";
@@ -8,11 +14,13 @@ function pct(value: number | null) {
   return value === null ? "—" : `${Math.round(value * 100)}%`;
 }
 
-export default async function QueuePage({ searchParams }: PageProps<"/queue">) {
+async function QueueContent({ searchParams }: PageProps<"/queue">) {
   await requireUser("reviewer");
   const [items, metrics, params] = await Promise.all([listQueue(), queueMetrics(), searchParams]);
   // Only a numeric id is ever shown, so a crafted link can't put text on the page.
-  const decided = parseId(params.decided);
+  const decidedId = parseId(params.decided);
+  // Name the asset (by its title) rather than an id, and only for a real asset.
+  const [decided] = decidedId ? await getDb().select({ id: assets.id, title: assets.title }).from(assets).where(eq(assets.id, decidedId)) : [];
 
   const stats = [
     {
@@ -23,17 +31,19 @@ export default async function QueuePage({ searchParams }: PageProps<"/queue">) {
     { label: "First-pass approval rate", value: pct(metrics.firstPass), hint: `of ${metrics.decided} decided assets` },
     {
       label: "Median time to decision",
-      value: metrics.medianMinutes === null ? "—" : `${Math.round(metrics.medianMinutes)} min`,
+      value: metrics.medianMinutes === null ? "—" : metrics.medianMinutes < 1 ? "<1 min" : `${Math.round(metrics.medianMinutes)} min`,
       hint: "from opening an item to deciding",
     },
   ];
 
   return (
     <main className="mx-auto max-w-6xl px-6 py-8">
-      <h1 className="text-lg font-semibold">Review queue</h1>
+      <h1 className="text-lg font-semibold">
+        Review queue <span className="font-normal text-slate-600">({items.length} waiting)</span>
+      </h1>
       {decided && (
         <p className="mt-3 rounded-md bg-emerald-50 p-2 text-sm text-emerald-900">
-          Decision recorded for asset #{decided}. The submitter can see it now.
+          Decision recorded for &ldquo;{decided.title}&rdquo;. The submitter can see it now.
         </p>
       )}
 
@@ -106,5 +116,18 @@ export default async function QueuePage({ searchParams }: PageProps<"/queue">) {
         </table>
       )}
     </main>
+  );
+}
+
+export const metadata: Metadata = { title: "Review queue · Precedent" };
+
+// The page itself renders instantly with a placeholder; its data-reading part
+// streams in behind a Suspense boundary close to the data (Next 16 instant
+// navigations: a client navigation shows the fallback at once).
+export default function QueuePage(props: PageProps<"/queue">) {
+  return (
+    <Suspense fallback={<PageSkeleton title="Review queue" />}>
+      <QueueContent {...props} />
+    </Suspense>
   );
 }

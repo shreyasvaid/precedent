@@ -6,11 +6,11 @@ import { createHash } from "node:crypto";
 import { eq } from "drizzle-orm";
 import { getDb } from "@/db/client";
 import { llmCache } from "@/db/schema";
-import { callGemini } from "./gemini";
+import { callGemini, errorKind } from "./gemini";
 import { buildUserMessage, PROMPT_VERSION, SYSTEM_PROMPT, type PromptInput } from "./prompt";
 import { LlmOutputSchema, type LlmFinding } from "./schema";
 
-export type JudgeError = "timeout" | "invalid_response" | "provider_error";
+export type JudgeError = "timeout" | "invalid_response" | "provider_error" | "rate_limited" | "budget_exhausted";
 export type JudgeResult =
   | { status: "ok"; findings: LlmFinding[]; model: string; cached: boolean; latencyMs: number }
   | { status: "unavailable"; error: JudgeError; model: string; latencyMs: number };
@@ -23,7 +23,12 @@ export function llmModel(): string {
   return process.env.GEMINI_MODEL || "gemini-3.5-flash-lite";
 }
 
-export async function judge(input: PromptInput): Promise<JudgeResult> {
+// beforeCall runs only when the answer isn't cached (rate limits and budgets
+// belong there, so re-checking unchanged copy never counts against them).
+export async function judge(
+  input: PromptInput,
+  beforeCall?: () => Promise<{ ok: true } | { ok: false; reason: "rate_limited" | "budget_exhausted" }>,
+): Promise<JudgeResult> {
   const model = llmModel();
   const user = buildUserMessage(input);
   // Cache on the exact prompt and model: the same check never pays twice.
@@ -37,6 +42,10 @@ export async function judge(input: PromptInput): Promise<JudgeResult> {
     if (parsed.success) return { status: "ok", findings: parsed.data.findings, model, cached: true, latencyMs: Date.now() - started };
   }
 
+  if (beforeCall) {
+    const allowed = await beforeCall();
+    if (!allowed.ok) return { status: "unavailable", error: allowed.reason, model, latencyMs: Date.now() - started };
+  }
   const timeoutMs = Number(process.env.LLM_TIMEOUT_MS ?? 10000);
   let lastError: JudgeError = "provider_error";
   // One retry, for a timeout or an answer that doesn't match the schema.
@@ -51,8 +60,7 @@ export async function judge(input: PromptInput): Promise<JudgeResult> {
       await db.insert(llmCache).values({ key, response: parsed.data }).onConflictDoNothing();
       return { status: "ok", findings: parsed.data.findings, model, cached: false, latencyMs: Date.now() - started };
     } catch (err) {
-      const name = (err as Error)?.name ?? "";
-      lastError = name === "TimeoutError" || name === "AbortError" ? "timeout" : err instanceof SyntaxError ? "invalid_response" : "provider_error";
+      lastError = errorKind(err);
       // Rate-limit and auth errors won't fix themselves on an immediate retry.
       if (lastError === "provider_error") break;
     }
@@ -61,5 +69,3 @@ export async function judge(input: PromptInput): Promise<JudgeResult> {
   console.error(`AI pass unavailable: ${lastError} (model ${model})`);
   return { status: "unavailable", error: lastError, model, latencyMs: Date.now() - started };
 }
-
-export { PROMPT_VERSION };

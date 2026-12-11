@@ -11,8 +11,8 @@ export function RecheckForm({ assetId, content, maxChars }: { assetId: number; c
       <input type="hidden" name="assetId" value={assetId} />
       <label className="text-sm font-medium text-slate-800" htmlFor="content">Edit copy</label>
       <textarea id="content" name="content" rows={10} maxLength={maxChars} defaultValue={content} className={input} required />
-      {state?.error && <p className="text-xs text-red-700">{state.error}</p>}
-      {state?.fieldErrors?.content && <p className="text-xs text-red-700">{state.fieldErrors.content}</p>}
+      {state?.error && <p role="alert" className="text-xs text-red-700">{state.error}</p>}
+      {state?.fieldErrors?.content && <p role="alert" className="text-xs text-red-700">{state.fieldErrors.content}</p>}
       <button className={button.secondary} disabled={pending}>
         {pending ? "Checking…" : "Re-run check"}
       </button>

@@ -1,4 +1,5 @@
-// The pre-flight check: fixed rules + precedent matching. No LLM here (that's M4).
+// The pre-flight check: fixed rules + precedent matching. The AI pass runs
+// separately, after the page loads (runAiCheck in src/app/actions.ts).
 // `preflight` is pure so it can be unit-tested; `loadPrecedentIndex` reads the DB.
 import { and, eq, isNull } from "drizzle-orm";
 import { RATE_SHEET_VERSION, type Channel, type Product, type SubmitterType } from "@/config/products";

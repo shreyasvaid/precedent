@@ -81,6 +81,9 @@ export const versions = pgTable(
     contentHash: text().notNull(),
     imageData: bytea(),
     imageMime: text(),
+    // Text read from the image, kept so every re-check can compare the reviewed
+    // text with what the image actually says (no new model call).
+    imageText: text(),
     textSource: text({ enum: TEXT_SOURCES }).notNull().default("pasted"),
     // Fingerprint of the version's sentences in order (see sequenceHash). Fast lane
     // requires it to equal the fingerprint of an approved version.

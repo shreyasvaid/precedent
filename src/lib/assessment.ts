@@ -3,12 +3,10 @@
 // queue, review page, submitter page, recomputeAsset and decide all use this, so
 // they can never disagree.
 import { and, eq, inArray } from "drizzle-orm";
-import type { getDb } from "@/db/client";
+import type { Db, Tx } from "@/db/client";
 import { assets, claims, decisions, findings, precedents, users, versions } from "@/db/schema";
-import { computeRisk, effectiveMatch, type ClaimMatch } from "@/lib/risk";
-
-type Db = ReturnType<typeof getDb>;
-type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
+import type { ClaimMatch } from "@/lib/claims";
+import { computeRisk, effectiveMatch } from "@/lib/risk";
 
 export type Assessment = {
   versionId: number;
@@ -31,6 +29,8 @@ export async function assessVersions(db: Db | Tx, versionIds: number[]): Promise
       .select({
         versionId: versions.id,
         sequenceHash: versions.sequenceHash,
+        contentHash: versions.contentHash,
+        hasImage: versions.imageMime,
         product: assets.product,
         channel: assets.channel,
         submitterType: users.submitterType,
@@ -50,19 +50,20 @@ export async function assessVersions(db: Db | Tx, versionIds: number[]): Promise
       .where(inArray(findings.versionId, versionIds)),
   ]);
 
-  // Which of these versions say exactly what an approved version said.
+  // Which of these versions say exactly what an approved version said. For a
+  // text asset that's the same sentences in the same order; for an image asset
+  // it's the same image and text (the content hash covers both), because the
+  // visuals were part of what was approved.
   const fingerprints = [...new Set(versionRows.map((v) => v.sequenceHash).filter((h): h is string => Boolean(h)))];
-  const approved = fingerprints.length
-    ? new Set(
-        (
-          await db
-            .select({ sequenceHash: versions.sequenceHash })
-            .from(decisions)
-            .innerJoin(versions, eq(versions.id, decisions.versionId))
-            .where(and(eq(decisions.decision, "approved"), inArray(versions.sequenceHash, fingerprints)))
-        ).map((r) => r.sequenceHash),
-      )
-    : new Set<string | null>();
+  const approvedRows = fingerprints.length
+    ? await db
+        .select({ sequenceHash: versions.sequenceHash, contentHash: decisions.contentHash })
+        .from(decisions)
+        .innerJoin(versions, eq(versions.id, decisions.versionId))
+        .where(and(eq(decisions.decision, "approved"), inArray(versions.sequenceHash, fingerprints)))
+    : [];
+  const approved = new Set(approvedRows.map((r) => r.sequenceHash));
+  const approvedContent = new Set(approvedRows.map((r) => r.contentHash));
 
   for (const v of versionRows) {
     const vClaims = claimRows
@@ -80,7 +81,8 @@ export async function assessVersions(db: Db | Tx, versionIds: number[]): Promise
       openFindings: vFindings.filter((f) => f.status !== "dismissed").map((f) => ({ ruleId: f.ruleId, severity: f.severity })),
       claimMatches: vClaims.map((c) => c.match),
       hasHiddenText: vFindings.some((f) => f.ruleId === "HIDDEN_TEXT"),
-      matchesApprovedVersion: Boolean(v.sequenceHash && approved.has(v.sequenceHash)),
+      matchesApprovedVersion: v.hasImage ? approvedContent.has(v.contentHash) : Boolean(v.sequenceHash && approved.has(v.sequenceHash)),
+      reliesOnRevokedPrecedent: claimRows.some((c) => c.versionId === v.versionId && c.precedentId !== null && c.revokedAt !== null),
     });
     result.set(v.versionId, {
       versionId: v.versionId,

@@ -2,6 +2,8 @@
 // imports so it can be unit-tested.
 import { createHmac, timingSafeEqual } from "node:crypto";
 
+export const SESSION_COOKIE = "precedent_persona";
+
 function sign(userId: number, secret: string): string {
   return createHmac("sha256", secret).update(`persona:${userId}`).digest("hex");
 }

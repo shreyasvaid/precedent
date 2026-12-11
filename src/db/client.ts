@@ -25,3 +25,7 @@ export function getDb() {
   instance ??= createDb();
   return instance;
 }
+
+export type Db = ReturnType<typeof getDb>;
+// The handle a db.transaction() callback receives.
+export type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];

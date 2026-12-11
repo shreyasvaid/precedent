@@ -7,9 +7,7 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { getDb } from "@/db/client";
 import { users } from "@/db/schema";
-import { decodeSession as decodeToken, encodeSession as encodeToken } from "@/lib/session-token";
-
-export const SESSION_COOKIE = "precedent_persona"; // also read in src/proxy.ts
+import { decodeSession as decodeToken, encodeSession as encodeToken, SESSION_COOKIE } from "@/lib/session-token";
 
 function secret(): string {
   const value = process.env.SESSION_SECRET;

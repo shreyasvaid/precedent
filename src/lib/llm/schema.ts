@@ -14,7 +14,6 @@ export const LlmFindingSchema = z.object({
 export const LlmOutputSchema = z.object({ findings: z.array(LlmFindingSchema).max(20) });
 
 export type LlmFinding = z.infer<typeof LlmFindingSchema>;
-export type LlmOutput = z.infer<typeof LlmOutputSchema>;
 
 // JSON Schema handed to the model for structured output.
 export const LLM_OUTPUT_JSON_SCHEMA = z.toJSONSchema(LlmOutputSchema);

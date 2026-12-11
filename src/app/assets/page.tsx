@@ -1,9 +1,12 @@
+import type { Metadata } from "next";
+import { Suspense } from "react";
+import { PageSkeleton } from "@/components/PageSkeleton";
 import Link from "next/link";
 import { AssetMeta, button, StatusBadge, timeAgo } from "@/components/ui";
 import { listAssetsForSubmitter } from "@/lib/assets";
 import { requireUser } from "@/lib/session";
 
-export default async function MyAssetsPage() {
+async function MyAssetsContent() {
   const user = await requireUser("submitter");
   const rows = await listAssetsForSubmitter(user.id);
   return (
@@ -58,5 +61,18 @@ export default async function MyAssetsPage() {
         </table>
       )}
     </main>
+  );
+}
+
+export const metadata: Metadata = { title: "My submissions · Precedent" };
+
+// The page itself renders instantly with a placeholder; its data-reading part
+// streams in behind a Suspense boundary close to the data (Next 16 instant
+// navigations: a client navigation shows the fallback at once).
+export default function MyAssetsPage() {
+  return (
+    <Suspense fallback={<PageSkeleton title="My submissions" />}>
+      <MyAssetsContent />
+    </Suspense>
   );
 }

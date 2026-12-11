@@ -4,6 +4,11 @@ const nextConfig: NextConfig = {
   cacheComponents: true,
   partialPrefetching: true,
   poweredByHeader: false,
+  experimental: {
+    // Room for one uploaded image (MAX_IMAGE_BYTES) plus the form fields. The
+    // browser also checks the size before uploading (NewAssetForm).
+    serverActions: { bodySizeLimit: Number(process.env.MAX_IMAGE_BYTES ?? 1_000_000) * 2 },
+  },
   turbopack: {
     rules: {
       "*.css": {
@@ -25,6 +30,13 @@ const nextConfig: NextConfig = {
           { key: "X-Content-Type-Options", value: "nosniff" },
           { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
         ],
+      },
+      {
+        // Uploaded images: nothing may run, even if a browser were tricked into
+        // rendering the bytes as a document. Listed after the general rule so
+        // this Content-Security-Policy wins for this path.
+        source: "/api/versions/:id/image",
+        headers: [{ key: "Content-Security-Policy", value: "default-src 'none'; sandbox; frame-ancestors 'none'" }],
       },
     ];
   },

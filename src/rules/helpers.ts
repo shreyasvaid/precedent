@@ -74,8 +74,6 @@ export function nearby(text: string, start: number, end: number, radius: number)
   return text.slice(Math.max(from, start - radius), Math.min(to, end + radius));
 }
 
-export const APR_WORDS = /\bAPRs?\b|\bA\.P\.R\.|annual percentage rate/i;
-
 // Percentages that describe something other than an interest rate:
 // "2% cash back", "3% of each transfer", "(47%) of cardholders", "20% off", "1%–8% origination fee".
 export const NOT_A_RATE_AFTER =

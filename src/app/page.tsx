@@ -1,3 +1,6 @@
+import type { Metadata } from "next";
+import { Suspense } from "react";
+import { PageSkeleton } from "@/components/PageSkeleton";
 import { asc } from "drizzle-orm";
 import { connection } from "next/server";
 import { choosePersona } from "@/app/actions";
@@ -6,7 +9,7 @@ import { users } from "@/db/schema";
 import { getCurrentUser } from "@/lib/session";
 import { cx } from "@/components/ui";
 
-export default async function Home() {
+async function HomeContent() {
   await connection(); // per request: reads the database and the persona cookie
   const [people, current] = await Promise.all([getDb().select().from(users).orderBy(asc(users.id)), getCurrentUser()]);
   const groups = [
@@ -54,5 +57,18 @@ export default async function Home() {
         ))}
       </div>
     </main>
+  );
+}
+
+export const metadata: Metadata = { title: "Precedent · Pick a persona" };
+
+// The page itself renders instantly with a placeholder; its data-reading part
+// streams in behind a Suspense boundary close to the data (Next 16 instant
+// navigations: a client navigation shows the fallback at once).
+export default function Home() {
+  return (
+    <Suspense fallback={<PageSkeleton title="Precedent" />}>
+      <HomeContent />
+    </Suspense>
   );
 }

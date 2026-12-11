@@ -1,6 +1,6 @@
-// Risk level and Fast lane: deterministic and explainable. LLM findings (M4) can
-// only add findings, so they can only push risk up, never down.
-export type ClaimMatch = "matched" | "numbers_changed" | "new";
+// Risk level and Fast lane: deterministic and explainable. The AI pass can only
+// add findings, so it can only push risk up, never down.
+import type { ClaimMatch } from "@/lib/claims";
 
 export type RiskInput = {
   product: string;
@@ -11,8 +11,11 @@ export type RiskInput = {
   claimMatches: ClaimMatch[];
   // Any HIDDEN_TEXT finding on the version, even a dismissed one.
   hasHiddenText: boolean;
-  // The version's sentences, in order, are identical to an approved version's.
+  // The version is identical to one a human approved (same sentences in order;
+  // for image assets, same image too).
   matchesApprovedVersion: boolean;
+  // A sentence was matched to a precedent that has since been revoked.
+  reliesOnRevokedPrecedent: boolean;
 };
 
 export function computeRisk(input: RiskInput): { riskLevel: "low" | "medium" | "high"; fastLane: boolean } {
@@ -24,15 +27,17 @@ export function computeRisk(input: RiskInput): { riskLevel: "low" | "medium" | "
   if (hasBlocker || (input.isAffiliate && input.product === "mortgage_prequal")) riskLevel = "high";
   else if (hasMajor || (input.isAffiliate && hasUnmatched)) riskLevel = "medium";
 
-  // Fast lane = a resend of copy that was already approved as a whole. Every
-  // sentence matching on its own isn't enough: dropping or reordering approved
-  // sentences (e.g. leaving out a disclosure) changes what the ad says.
+  // Fast lane = an exact resend of a version a human approved as a whole.
+  // Sentences matching one by one isn't enough (dropping or reordering approved
+  // sentences, e.g. leaving out a disclosure, changes what the ad says). Lines
+  // that never became precedents (headlines, fragments) are fine: the human
+  // approved the version they're in. A revoked precedent cancels it.
   const fastLane =
     riskLevel === "low" &&
     !input.isAffiliate &&
     input.claimMatches.length > 0 &&
-    !hasUnmatched &&
     input.matchesApprovedVersion &&
+    !input.reliesOnRevokedPrecedent &&
     input.openFindings.length === 0 &&
     !input.hasHiddenText;
 

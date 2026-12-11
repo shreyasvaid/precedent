@@ -3,9 +3,7 @@
 // signature (no database). Role and ownership are still enforced in each page
 // and server action, which is where authorization actually happens.
 import { NextResponse, type NextRequest } from "next/server";
-import { decodeSession } from "@/lib/session-token";
-
-const SESSION_COOKIE = "precedent_persona";
+import { decodeSession, SESSION_COOKIE } from "@/lib/session-token";
 
 export function proxy(request: NextRequest) {
   const secret = process.env.SESSION_SECRET ?? "";
@@ -15,5 +13,5 @@ export function proxy(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/assets/:path*", "/submit", "/queue", "/review/:path*"],
+  matcher: ["/assets/:path*", "/submit", "/queue", "/review/:path*", "/api/:path*"],
 };

@@ -1,3 +1,6 @@
+import type { Metadata } from "next";
+import { Suspense } from "react";
+import { PageSkeleton } from "@/components/PageSkeleton";
 import { eq } from "drizzle-orm";
 import { notFound } from "next/navigation";
 import { submitForReview } from "@/app/actions";
@@ -6,17 +9,17 @@ import { AiStatus } from "@/components/AiStatus";
 import { CheckedFor, FindingsList } from "@/components/FindingsList";
 import { orderFindings } from "@/components/findings";
 import { RecheckForm } from "@/components/RecheckForm";
-import { AssetMeta, button, StatusBadge, timeAgo } from "@/components/ui";
+import { AssetMeta, button, CreativeImage, StatusBadge, timeAgo } from "@/components/ui";
 import { getDb } from "@/db/client";
 import { assets } from "@/db/schema";
-import { getAssetDetail } from "@/lib/assets";
+import { effectiveAiStatus, getAssetDetail } from "@/lib/assets";
 import { parseId } from "@/lib/ids";
 import { requireUser } from "@/lib/session";
 
 // The AI pass is triggered from this page as a server action; give it room.
 export const maxDuration = 30;
 
-export default async function AssetPage({ params }: PageProps<"/assets/[id]">) {
+async function AssetContent({ params }: PageProps<"/assets/[id]">) {
   const user = await requireUser("submitter");
   const assetId = parseId((await params).id);
   const detail = assetId ? await getAssetDetail(assetId) : null;
@@ -59,7 +62,8 @@ export default async function AssetPage({ params }: PageProps<"/assets/[id]">) {
             <button className={button.primary}>Submit for review</button>
             {blockers > 0 && (
               <p className="mt-1 max-w-xs text-xs text-slate-500">
-                {blockers} blocker{blockers > 1 ? "s" : ""} still open. You can submit anyway; the reviewer will see them.
+                {blockers === 1 ? "1 blocker is" : `${blockers} blockers are`} still open. You can submit anyway; the reviewer will see{" "}
+                {blockers === 1 ? "it" : "them"}.
               </p>
             )}
           </form>
@@ -103,8 +107,9 @@ export default async function AssetPage({ params }: PageProps<"/assets/[id]">) {
 
       <div className="mt-6 grid gap-6 lg:grid-cols-[1fr_380px]">
         <section className="space-y-3">
+          {current.hasImage && <CreativeImage versionId={current.id} textSource={current.textSource} imageTextRead={current.hasImageText} />}
           <div className="rounded-md border border-slate-200 bg-white p-4">
-            <MatchLegend total={claims.length} needReview={needReview} />
+            <MatchLegend total={claims.length} needReview={needReview} approved={asset.status === "approved"} />
             <div className="mt-3 border-t border-slate-100 pt-3">
               <AssetText text={current.contentText} claims={claims} findings={findings} />
             </div>
@@ -113,21 +118,35 @@ export default async function AssetPage({ params }: PageProps<"/assets/[id]">) {
         </section>
         <aside className="space-y-3">
           <h2 className="text-sm font-semibold">
-            Findings <span className="font-normal text-slate-500">({open.length} open)</span>
+            Findings <span className="font-normal text-slate-600">({open.length} to address)</span>
           </h2>
           {detail.aiRun && (
             <AiStatus
+              key={detail.aiRun.id}
               versionId={current.id}
-              status={detail.aiRun.llmStatus}
+              status={effectiveAiStatus(detail.aiRun)}
               error={detail.aiRun.error}
               aiFindings={findings.filter((f) => f.source === "llm").length}
               unanchoredDropped={detail.aiRun.unanchoredDropped}
             />
           )}
           <FindingsList findings={findings} />
-          <CheckedFor ai={detail.aiRun?.llmStatus === "ok"} />
+          <CheckedFor ai={effectiveAiStatus(detail.aiRun) === "ok"} />
         </aside>
       </div>
     </main>
+  );
+}
+
+export const metadata: Metadata = { title: "Submission · Precedent" };
+
+// The page itself renders instantly with a placeholder; its data-reading part
+// streams in behind a Suspense boundary close to the data (Next 16 instant
+// navigations: a client navigation shows the fallback at once).
+export default function AssetPage(props: PageProps<"/assets/[id]">) {
+  return (
+    <Suspense fallback={<PageSkeleton title="Submission" />}>
+      <AssetContent {...props} />
+    </Suspense>
   );
 }

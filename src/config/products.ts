@@ -2,7 +2,6 @@
 // hash is keyed to RATE_SHEET_VERSION, so bumping it invalidates old approvals.
 
 export const RATE_SHEET_VERSION = "2026-12-01";
-export const RATE_SHEET_EFFECTIVE_DATE = "2026-12-01";
 
 export const PRODUCTS = ["personal_loan", "credit_card", "mortgage_prequal"] as const;
 export type Product = (typeof PRODUCTS)[number];

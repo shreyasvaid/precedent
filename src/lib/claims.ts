@@ -24,7 +24,7 @@ export type Claim = {
 // "8.99%" is safe because there's no whitespace after its period.
 // Known limitation: "Inc. Apply" or "U.S. residents" split mid-sentence, but they
 // split the same way every time, so hashing stays consistent.
-const BOUNDARY = /(?<=[.!?])\s+|\n+/g;
+const BOUNDARY = /(?<=[.!?])\s+|[\n\r\u2028\u2029]+/g;
 
 export function segment(text: string): Claim[] {
   const claims: Claim[] = [];

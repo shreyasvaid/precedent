@@ -20,6 +20,8 @@ export const REVIEW_ERRORS = {
   "dismiss-reason": "Pick a reason to dismiss a finding.",
   "revoke-reason": "Give a reason for revoking the precedent.",
   "not-reviewable": "That finding isn't on a version currently in review.",
+  "ai-running": "The AI review hasn't finished yet. Wait a few seconds, or retry it if it's stuck.",
+  "other-note": "Add a short note when the dismiss reason is \"Other\".",
   "matches-changed":
     "The sentences matched to earlier approvals changed while you were reviewing (a precedent was revoked or added). Review the page again before deciding.",
 } as const;
@@ -41,6 +43,8 @@ export function approvalBlockers(input: {
   status: string;
   versionSubmitted: boolean;
   findings: GateFinding[];
+  // The AI pass can add findings; approving before it finishes would skip them.
+  aiStatus?: "pending" | "running" | "ok" | "unavailable" | "skipped";
 }): Blocker[] {
   const reasons: Blocker[] = [];
   // Separation of duties: nobody approves their own work.
@@ -53,6 +57,7 @@ export function approvalBlockers(input: {
   if (accepted) {
     reasons.push({ code: "accepted-findings", message: `${accepted} accepted finding${accepted > 1 ? "s" : ""}: request changes instead.` });
   }
+  if (input.aiStatus === "pending" || input.aiStatus === "running") reasons.push({ code: "ai-running", message: REVIEW_ERRORS["ai-running"] });
   return reasons;
 }
 

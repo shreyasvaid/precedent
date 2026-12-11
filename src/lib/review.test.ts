@@ -18,6 +18,12 @@ describe("approvalBlockers", () => {
     expect(approvalBlockers({ ...base, findings: [{ reviewerStatus: "accepted", severity: "major" }] })[0].code).toBe("accepted-findings");
   });
 
+  it("blocks approval while the AI review is pending or running, not after it finished or failed", () => {
+    expect(approvalBlockers({ ...base, aiStatus: "running" }).map((b) => b.code)).toEqual(["ai-running"]);
+    expect(approvalBlockers({ ...base, aiStatus: "pending" }).map((b) => b.code)).toEqual(["ai-running"]);
+    for (const aiStatus of ["ok", "unavailable", "skipped"] as const) expect(approvalBlockers({ ...base, aiStatus })).toEqual([]);
+  });
+
   it("blocks assets that aren't in review or versions that weren't submitted", () => {
     expect(approvalBlockers({ ...base, status: "approved" })).toHaveLength(1);
     expect(approvalBlockers({ ...base, versionSubmitted: false })).toHaveLength(1);
