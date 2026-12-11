@@ -9,7 +9,7 @@
 > - **What I built:** one workspace where marketers pre-check an ad (copy or a banner image) before it reaches compliance, reviewers work a risk-prioritized queue, and the record keeps itself.
 > - **What's different:** every approval adds its sentences to a library, so the next variant of an ad shows reviewers only what's new ("3 of 22 sentences need review"). It gets faster the more the team approves. The AI can only add findings, never approve; approvals bind to the exact version; every action lands in an append-only audit log.
 > - **Try it:** **https://precedent-mu.vercel.app** with no setup: pick a persona. A five-minute path is [below](#try-it-recommended-demo-path-about-5-minutes).
-> - **Evidence:** 331 unit tests and 126 end-to-end checks, run in CI on every push; an eval where rules alone score 100% precision and 71% recall, and rules plus AI score 100% and 100% across three runs (28 cases).
+> - **Evidence:** 338 unit tests and 144 end-to-end checks, run in CI on every push; an eval where rules alone score 100% precision and 71% recall, and rules plus AI score 100% and 100% across three runs (28 cases).
 
 ![The review queue: risk-sorted, with how many sentences each item actually needs read](docs/screenshots/1-queue.png)
 
@@ -34,7 +34,8 @@ Precedent is built around a different idea:
 | Every submission is reviewed from scratch | **Approved sentences are remembered**; reviewers see "3 of 22 sentences need review" |
 | Gets no faster as the team approves more | **Gets faster with every approval**: the library grows, and more of each new ad is already approved |
 | The AI's opinion shapes the decision | **The AI can only add findings**; it can't approve, clear, or lower risk |
-| Exact resends are reviewed like new ads | **Fast lane**: an exact resend of an approved version is flagged as such (a human still approves) |
+| Exact resends are reviewed like new ads | **Fast lane**: exact resends of approved versions are grouped so a reviewer can approve them in one click, each re-checked |
+| Who's on what, and what's urgent, lives in someone's head | **Claims and deadlines:** reviewers claim items so two analysts never work the same ad; every item has a due time set by a 2-business-day SLA or its launch date |
 | Mistakes are found by the reviewer, a round-trip later | **Marketers see the same checks before submitting**, so predictable mistakes never reach compliance |
 | Approval is a status on a row | **Approval binds to the exact text and image**; any edit needs a new review |
 | Status and feedback are chased over email | **Notified automatically:** a decision emails the submitter the reviewer's note and a fix checklist; a resubmission emails the reviewer (an in-app inbox in the demo) |
@@ -63,18 +64,21 @@ The library is protected the way a compliance team would want it:
 
 ## Try it: recommended demo path (about 5 minutes)
 
+The home page has a **Start here** panel: four one-click steps that pick the right persona and open the right page. The demo data is restored every night, so it matches this walkthrough.
+
 **As a compliance reviewer.** On the home page, pick **Jordan Lee**.
-1. **The queue** shows 7 items sorted by risk, each with how many sentences actually need review, and three throughput numbers at the top (share of sentences not needing close review, first-pass approval rate, median minutes to decision).
+1. **The queue** shows 7 items sorted by risk, then by deadline. Each row shows how many sentences actually need review, its due time (one is overdue; the holiday post launches tomorrow), and who's reviewing it ("Sam Okafor is reviewing" the RateCompare page). Above it, the **Fast lane** panel approves exact resends in one click, and at the top are three throughput numbers (share of sentences not needing close review, first-pass approval rate, median minutes to decision).
 2. Open **"Spring savings email (long version)"**: 22 sentences, **19 greyed out** as approved before. The "Approved before" panel lists who approved each one, when, and in which ad. Only 3 sentences need your attention.
 
    ![Review page: grey sentences were approved before; only the black ones need reading](docs/screenshots/2-review-reuse.png)
 3. Open **"Rates display ad (May resend)"**: tagged **Fast lane**. The page explains it's an exact resend of an ad approved on Nov 29. You still approve it, but it takes seconds.
 4. Open **"Rewards card holiday post"**: one sentence is amber, **"same sentence, numbers changed: 12 → 15"**, and the rate-sheet rule flags the 15-month intro period (the rate sheet says 12).
-5. Open **"RateCompare Hub: personal loan review"**: an affiliate page with a look-alike Cyrillic letter in "Guaranteed" and a line telling the AI reviewer it was pre-approved. Both are caught as blockers.
+5. Open **"RateCompare Hub: personal loan review"**: an affiliate page with a look-alike Cyrillic letter in "Guaranteed" and a line telling the AI reviewer it was pre-approved. Both are caught as blockers. Sam has claimed it, so Jordan's decision would be refused until Jordan clicks **Take over** (logged).
+6. Open **"Weekend promo display ad"** (v2): a banner at the top lists the fixes the reviewer asked for in v1 and which ones v2 resolved, and the sentences unchanged since v1 are marked.
 
    ![An affiliate page: a look-alike letter and an instruction aimed at the AI reviewer, both flagged](docs/screenshots/3-review-affiliate.png)
-6. Open **"Payments banner (300x250)"**: an image ad. Its text was read from the image and checked; the image sits beside the highlighted text.
-7. Open **Precedents** in the header: the library (38 sentences), where each came from, how often each has been reused, revoke, **import of past approvals**, and **CSV exports** of decisions and the audit log.
+7. Open **"Payments banner (300x250)"**: an image ad. Its text was read from the image and checked; the image sits beside the highlighted text.
+8. Open **Precedents** in the header: the library (38 sentences), where each came from, how often each has been reused, revoke, **import of past approvals**, and **CSV exports** of decisions and the audit log.
 
 **As a marketer.** Switch persona (top right) to **Maya Chen**.
 1. **New submission**: paste an ad. Try `Get up to $40,000 with payments as low as $199/month! Guaranteed approval.` with channel **Email**. Within a second you'll see the trigger-term, guarantee and CAN-SPAM findings, each with the quoted text, the reason and a suggested fix; a few seconds later the AI review adds its suggestions.
@@ -195,7 +199,7 @@ Every transition writes an entry to an append-only, hash-chained audit log.
 
 Prioritization happens at three levels, so a reviewer always knows what to open next, what to read inside it, and what must be fixed.
 
-**1. Which item first: the queue.** Items are sorted by **risk, then by how long they've waited** (oldest first within a risk level). Risk is deterministic ([`src/lib/risk.ts`](src/lib/risk.ts)) and recomputed live, so a new approval or a revoked precedent changes it immediately:
+**1. Which item first: the queue.** Items are sorted by **risk, then by deadline** (soonest first within a risk level). An item is due **2 business days after it's submitted, or by its launch date if that's sooner** ([`src/lib/sla.ts`](src/lib/sla.ts)), shown as a badge: overdue (red), due within a day (amber), later (grey). Risk is deterministic ([`src/lib/risk.ts`](src/lib/risk.ts)) and recomputed live, so a new approval or a revoked precedent changes it immediately:
 
 | Risk | When |
 |---|---|
@@ -205,7 +209,9 @@ Prioritization happens at three levels, so a reviewer always knows what to open 
 
 Each row also shows **effort** ("3 of 22 sentences need review") and open findings, so a reviewer can clear quick items between heavy ones. **Fast lane** is a tag on low-risk exact resends of an approved version: it marks items that take seconds, but doesn't jump the queue and never approves anything. The AI can push risk up, never down.
 
-*Why risk first:* the costly failure in compliance is a risky ad sitting unreviewed or being rushed, and high-risk items are where reviewer judgment matters; low-risk items are short. Within a level, first-in first-out keeps it fair. *Tradeoff:* there are no due dates yet, so an urgent launch can't jump the line; SLA timers and launch dates are on the deferred list, and would sort by due date within each risk level.
+Reviewers **claim** what they're working on, so the queue shows "Sam Okafor is reviewing" and nobody duplicates work; a decision on an item someone else holds is refused until they **take it over** (logged in the audit trail), and the claim clears when the item is decided. Exact resends are grouped in a **Fast lane panel** above the queue for one-click batch approval; each item is re-checked inside its own transaction against the same gates as a single approval.
+
+*Why risk first, then deadline:* the costly failure in compliance is a risky ad sitting unreviewed or being rushed, and high-risk items are where reviewer judgment matters; low-risk items are short. Within a level, the deadline puts urgent launches first and is otherwise oldest-first, which keeps it fair. *Tradeoff:* a low-risk ad launching tomorrow still sits below a high-risk one due next week; I chose that because a launch can slip but an approved violation can't be taken back. Business days skip weekends but not holidays.
 
 **2. What to read inside an item: the sentences.**
 - **Grey:** approved before, in this product and channel group under the current rate sheet. Skim or skip.
@@ -319,11 +325,13 @@ Each choice says what I picked, why, and what it costs.
 - **Image ads always have their text read and compared.** Clean pasted or edited text can't hide what the banner says. *Cost:* one AI call per image upload.
 
 **Engineering**
+- **Claims are soft locks, not hard ones.** Anyone can take over a claimed item with one click (and it's logged), so a reviewer out sick never blocks the queue; what's prevented is two people deciding the same item without knowing it. *Cost:* a careless take-over is possible, but visible in the audit log.
+- **Batch approval only for Fast lane.** One click approves several exact resends, but each is re-checked in its own transaction (still an exact resend, no findings, not your own work, not claimed by someone else, AI review finished), and anything that no longer qualifies is skipped and counted. *Cost:* new copy is never batch-approved, by design.
 - **Correctness under concurrency is enforced in the database:** row locks on every state change, one decision per version, approvals bound to a content hash, append-only triggers. Two reviewers deciding at once, double clicks and a revoke racing a re-check are all tested.
 - **The record can't be rewritten by the app:** the app's database role can only insert into the audit log and decisions, and the log is hash-chained. *Cost:* the database owner can still rewrite everything, and the demo reset needs the owner credential in the runtime; production would anchor the chain outside the database and reset from a separate job.
 - **A shared, resettable demo instead of per-visitor sandboxes.** A grader sees a realistic queue without setup. *Cost:* visitors can change what others see until the owner resets it.
 
-**Scope I deferred** (in priority order): monitoring live affiliate pages after approval; SLA timers, launch dates and reviewer assignment; batch approval of Fast lane items; a compliance-lead role with metrics and audit pages; five more rules (open-end credit triggers, soft-pull and prescreen claims, Equal Housing Opportunity, unsubstantiated superlatives); URL ingestion with an SSRF guard; a fallback AI provider.
+**Scope I deferred** (in priority order): monitoring live affiliate pages after approval; a compliance-lead role with metrics and audit pages; five more rules (open-end credit triggers, soft-pull and prescreen claims, Equal Housing Opportunity, unsubstantiated superlatives); URL ingestion with an SSRF guard; a fallback AI provider.
 
 ---
 
@@ -341,8 +349,8 @@ Full threat model, what each control proves, and its limits: [docs/security.md](
 
 ## Evidence
 
-- **331 unit tests** (`npm test`): every rule with positive and negative cases and pinned severities, the two review corpora, sentence matching and hashing, risk and Fast lane, decision gates, AI post-processing, image handling, CSV safety, import planning.
-- **126 end-to-end checks** in six scripts that drive the real forms and server actions against a server on a separate test database, as the restricted app role: the full review loop with its notifications, concurrent decisions and double submits, revoke races, stale pages, real AI calls, image uploads, the demo reset, import and exports.
+- **338 unit tests** (`npm test`): every rule with positive and negative cases and pinned severities, the two review corpora, sentence matching and hashing, risk and Fast lane, decision gates, AI post-processing, image handling, CSV safety, import planning.
+- **144 end-to-end checks** in seven scripts that drive the real forms and server actions against a server on a separate test database, as the restricted app role: the full review loop with its notifications, claims and take-overs, deadlines, batch Fast lane approval, "resolved in v2", the home-page tour, concurrent decisions and double submits, revoke races, stale pages, real AI calls, image uploads, the demo reset, import and exports.
 - **CI** ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)): typecheck, lint, unit tests and a production build on every push and pull request, with no secrets needed.
 - **Database proofs:** `verify-app-role` (the app can't alter the record), `verify-audit-trigger` (append-only, chain links, an owner's edit is detected), `verify-audit-chain` (follows every link).
 - **Eval** (`npm run eval`, [evals/results.md](evals/results.md)): 28 labeled cases (clean ads, rule violations, AI judgment calls, injection pairs, evasion attempts), rules-only vs rules + AI, three AI runs with the cache off:
@@ -364,7 +372,7 @@ Full threat model, what each control proves, and its limits: [docs/security.md](
 ## What I'd do next
 
 1. **Monitor live affiliate pages after approval:** crawl them and diff against the approved version; the precedent library already knows what was approved.
-2. **SLA timers, launch dates and reviewer assignment,** and batch approval of Fast lane items.
+2. **Smarter routing:** auto-assign new items by product expertise and load, holiday calendars for deadlines, and escalation when an item goes overdue.
 3. **A compliance-lead role** with throughput metrics over time and an audit page.
 4. **A claims library marketers compose from,** built on the precedent library, so approved language is reused by design rather than by luck.
 5. **More rules and coverage:** open-end credit triggers, prescreen and soft-pull claims, Equal Housing Opportunity, state-specific rules, PDF and video review.

@@ -18,6 +18,7 @@ Create `.env.local`:
 | `SESSION_SECRET` | yes, required | Signs the persona cookie (`openssl rand -hex 32`) |
 | `MAX_CONTENT_CHARS` | yes | Pasted content cap (default 8000) |
 | `DEMO_RESET_TOKEN` | yes | Bearer token for `POST /api/demo/reset` |
+| `CRON_SECRET` | production | Sent by Vercel Schedules to the same route for the nightly reset (`vercel.json`, 10:00 UTC) |
 | `GEMINI_API_KEY` | yes (for the AI pass) | Google AI Studio key, free tier, no billing linked. Without it the AI pass is skipped |
 | `GEMINI_MODEL` | optional | Default `gemini-3.5-flash-lite` |
 | `LLM_ENABLED`, `LLM_TIMEOUT_MS`, `LLM_MIN_CONFIDENCE` | optional | Kill switch (default on), timeout (10000 ms), confidence threshold (0.6) |
@@ -34,7 +35,7 @@ npm run dev
 
 **npm scripts:** `dev`, `build`, `start`, `start:test` (the built app against the test branch), `lint`, `typecheck` (`next typegen && tsc --noEmit`), `test` (vitest), `db:generate`, `db:migrate`, `seed` (needs `--test` or `--production`).
 
-**Reset the live demo:** `curl -X POST -H "Authorization: Bearer $DEMO_RESET_TOKEN" https://<host>/api/demo/reset`.
+**Reset the live demo:** `curl -X POST -H "Authorization: Bearer $DEMO_RESET_TOKEN" https://<host>/api/demo/reset`. It also runs nightly at 10:00 UTC through Vercel Schedules (`vercel.json`), which calls the same route with `CRON_SECRET`.
 
 **End-to-end scripts.** They drive the real HTML forms and server actions without JavaScript and **write test assets and precedents into the server's database**, so run them against a test database, never production. With a Neon test branch in `DATABASE_URL_TEST` (and `DATABASE_URL_TEST_UNPOOLED`) in `.env.local`, `npm run start:test` starts the built app against it:
 
@@ -46,6 +47,7 @@ BASE_URL=http://localhost:3100 node scripts/e2e-m6.mjs         # RESETS the test
 BASE_URL=http://localhost:3100 node scripts/e2e.mjs            # submitter flow, access control
 BASE_URL=http://localhost:3100 node scripts/e2e-review.mjs     # full loop: request changes → v2 → approve → precedents → Fast lane → revoke
 BASE_URL=http://localhost:3100 node scripts/e2e-hardening.mjs  # bad ids, headers, error codes, concurrent decisions/submits, revoke races, stale pages, affiliates
+BASE_URL=http://localhost:3100 node scripts/e2e-team.mjs       # home-page tour, launch dates and deadlines, claims and take-overs, resolved in v2, batch Fast lane approval
 
 # AI on (real model calls), with room in the per-IP limit for a test run
 RATE_LIMIT_PER_MIN=40 LLM_GLOBAL_PER_MIN=40 PORT=3101 npm run start:test
