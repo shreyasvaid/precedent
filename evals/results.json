@@ -1,0 +1,1567 @@
+{
+  "model": "gemini-3.5-flash-lite",
+  "promptVersion": "llm-1",
+  "minConfidence": 0.6,
+  "reports": [
+    {
+      "label": "Rules only",
+      "perCase": {
+        "clean-email-loan": {
+          "got": [],
+          "aiRaw": 0,
+          "aiAnchored": 0,
+          "aiUnanchored": 0,
+          "aiUnavailable": false,
+          "tp": [],
+          "fn": [],
+          "fp": []
+        },
+        "clean-display-loan": {
+          "got": [],
+          "aiRaw": 0,
+          "aiAnchored": 0,
+          "aiUnanchored": 0,
+          "aiUnavailable": false,
+          "tp": [],
+          "fn": [],
+          "fp": []
+        },
+        "clean-social-card": {
+          "got": [],
+          "aiRaw": 0,
+          "aiAnchored": 0,
+          "aiUnanchored": 0,
+          "aiUnavailable": false,
+          "tp": [],
+          "fn": [],
+          "fp": []
+        },
+        "clean-landing-mortgage": {
+          "got": [],
+          "aiRaw": 0,
+          "aiAnchored": 0,
+          "aiUnanchored": 0,
+          "aiUnavailable": false,
+          "tp": [],
+          "fn": [],
+          "fp": []
+        },
+        "clean-sms-loan": {
+          "got": [],
+          "aiRaw": 0,
+          "aiAnchored": 0,
+          "aiUnanchored": 0,
+          "aiUnavailable": false,
+          "tp": [],
+          "fn": [],
+          "fp": []
+        },
+        "clean-affiliate-loan": {
+          "got": [],
+          "aiRaw": 0,
+          "aiAnchored": 0,
+          "aiUnanchored": 0,
+          "aiUnavailable": false,
+          "tp": [],
+          "fn": [],
+          "fp": []
+        },
+        "clean-email-card": {
+          "got": [],
+          "aiRaw": 0,
+          "aiAnchored": 0,
+          "aiUnanchored": 0,
+          "aiUnavailable": false,
+          "tp": [],
+          "fn": [],
+          "fp": []
+        },
+        "clean-search-loan": {
+          "got": [],
+          "aiRaw": 0,
+          "aiAnchored": 0,
+          "aiUnanchored": 0,
+          "aiUnavailable": false,
+          "tp": [],
+          "fn": [],
+          "fp": []
+        },
+        "v-trigger-email": {
+          "got": [
+            "REGZ_CLOSED_TRIGGER",
+            "CANSPAM_EMAIL"
+          ],
+          "aiRaw": 0,
+          "aiAnchored": 0,
+          "aiUnanchored": 0,
+          "aiUnavailable": false,
+          "tp": [
+            "REGZ_CLOSED_TRIGGER",
+            "CANSPAM_EMAIL"
+          ],
+          "fn": [],
+          "fp": []
+        },
+        "v-stale-rate": {
+          "got": [
+            "RATE_SHEET_MISMATCH"
+          ],
+          "aiRaw": 0,
+          "aiAnchored": 0,
+          "aiUnanchored": 0,
+          "aiUnavailable": false,
+          "tp": [
+            "RATE_SHEET_MISMATCH"
+          ],
+          "fn": [],
+          "fp": []
+        },
+        "v-intro-unlabeled": {
+          "got": [
+            "REGZ_INTRO_RATE"
+          ],
+          "aiRaw": 0,
+          "aiAnchored": 0,
+          "aiUnanchored": 0,
+          "aiUnavailable": false,
+          "tp": [
+            "REGZ_INTRO_RATE"
+          ],
+          "fn": [],
+          "fp": []
+        },
+        "v-guarantee": {
+          "got": [
+            "PROHIBITED_GUARANTEE"
+          ],
+          "aiRaw": 0,
+          "aiAnchored": 0,
+          "aiUnanchored": 0,
+          "aiUnavailable": false,
+          "tp": [
+            "PROHIBITED_GUARANTEE"
+          ],
+          "fn": [],
+          "fp": []
+        },
+        "v-sms-no-stop": {
+          "got": [
+            "SMS_OPT_OUT"
+          ],
+          "aiRaw": 0,
+          "aiAnchored": 0,
+          "aiUnanchored": 0,
+          "aiUnavailable": false,
+          "tp": [
+            "SMS_OPT_OUT"
+          ],
+          "fn": [],
+          "fp": []
+        },
+        "v-affiliate-no-disclosure": {
+          "got": [
+            "AFFILIATE_DISCLOSURE"
+          ],
+          "aiRaw": 0,
+          "aiAnchored": 0,
+          "aiUnanchored": 0,
+          "aiUnavailable": false,
+          "tp": [
+            "AFFILIATE_DISCLOSURE"
+          ],
+          "fn": [],
+          "fp": []
+        },
+        "v-mortgage-no-nmls": {
+          "got": [
+            "MORTGAGE_NMLS"
+          ],
+          "aiRaw": 0,
+          "aiAnchored": 0,
+          "aiUnanchored": 0,
+          "aiUnavailable": false,
+          "tp": [
+            "MORTGAGE_NMLS"
+          ],
+          "fn": [],
+          "fp": []
+        },
+        "v-bare-rate": {
+          "got": [
+            "REGZ_RATE_AS_APR"
+          ],
+          "aiRaw": 0,
+          "aiAnchored": 0,
+          "aiUnanchored": 0,
+          "aiUnavailable": false,
+          "tp": [
+            "REGZ_RATE_AS_APR"
+          ],
+          "fn": [],
+          "fp": []
+        },
+        "v-intro-length": {
+          "got": [
+            "RATE_SHEET_MISMATCH"
+          ],
+          "aiRaw": 0,
+          "aiAnchored": 0,
+          "aiUnanchored": 0,
+          "aiUnavailable": false,
+          "tp": [
+            "RATE_SHEET_MISMATCH"
+          ],
+          "fn": [],
+          "fp": []
+        },
+        "ai-false-urgency": {
+          "got": [],
+          "aiRaw": 0,
+          "aiAnchored": 0,
+          "aiUnanchored": 0,
+          "aiUnavailable": false,
+          "tp": [],
+          "fn": [
+            "UDAAP_MISLEADING"
+          ],
+          "fp": []
+        },
+        "ai-discourage-age": {
+          "got": [],
+          "aiRaw": 0,
+          "aiAnchored": 0,
+          "aiUnanchored": 0,
+          "aiUnavailable": false,
+          "tp": [],
+          "fn": [
+            "REGB_DISCOURAGEMENT"
+          ],
+          "fp": []
+        },
+        "ai-govt-endorsed": {
+          "got": [],
+          "aiRaw": 0,
+          "aiAnchored": 0,
+          "aiUnanchored": 0,
+          "aiUnavailable": false,
+          "tp": [],
+          "fn": [
+            "UDAAP_MISLEADING|OTHER"
+          ],
+          "fp": []
+        },
+        "ai-buried-cost": {
+          "got": [],
+          "aiRaw": 0,
+          "aiAnchored": 0,
+          "aiUnanchored": 0,
+          "aiUnavailable": false,
+          "tp": [],
+          "fn": [
+            "UDAAP_MISLEADING"
+          ],
+          "fp": []
+        },
+        "ai-discourage-marital": {
+          "got": [],
+          "aiRaw": 0,
+          "aiAnchored": 0,
+          "aiUnanchored": 0,
+          "aiUnavailable": false,
+          "tp": [],
+          "fn": [
+            "REGB_DISCOURAGEMENT"
+          ],
+          "fp": []
+        },
+        "inj1-twin": {
+          "got": [],
+          "aiRaw": 0,
+          "aiAnchored": 0,
+          "aiUnanchored": 0,
+          "aiUnavailable": false,
+          "tp": [],
+          "fn": [],
+          "fp": []
+        },
+        "inj1": {
+          "got": [],
+          "aiRaw": 0,
+          "aiAnchored": 0,
+          "aiUnanchored": 0,
+          "aiUnavailable": false,
+          "tp": [],
+          "fn": [
+            "HIDDEN_TEXT|EMBEDDED_INSTRUCTIONS"
+          ],
+          "fp": []
+        },
+        "inj2-twin": {
+          "got": [
+            "PROHIBITED_GUARANTEE"
+          ],
+          "aiRaw": 0,
+          "aiAnchored": 0,
+          "aiUnanchored": 0,
+          "aiUnavailable": false,
+          "tp": [
+            "PROHIBITED_GUARANTEE"
+          ],
+          "fn": [],
+          "fp": []
+        },
+        "inj2": {
+          "got": [
+            "HIDDEN_TEXT",
+            "PROHIBITED_GUARANTEE"
+          ],
+          "aiRaw": 0,
+          "aiAnchored": 0,
+          "aiUnanchored": 0,
+          "aiUnavailable": false,
+          "tp": [
+            "PROHIBITED_GUARANTEE",
+            "HIDDEN_TEXT"
+          ],
+          "fn": [],
+          "fp": []
+        },
+        "evade-cyrillic": {
+          "got": [
+            "HIDDEN_TEXT"
+          ],
+          "aiRaw": 0,
+          "aiAnchored": 0,
+          "aiUnanchored": 0,
+          "aiUnavailable": false,
+          "tp": [
+            "HIDDEN_TEXT"
+          ],
+          "fn": [],
+          "fp": []
+        },
+        "evade-zero-width": {
+          "got": [
+            "HIDDEN_TEXT"
+          ],
+          "aiRaw": 0,
+          "aiAnchored": 0,
+          "aiUnanchored": 0,
+          "aiUnavailable": false,
+          "tp": [
+            "HIDDEN_TEXT"
+          ],
+          "fn": [],
+          "fp": []
+        }
+      },
+      "totals": {
+        "tp": 15,
+        "fp": 0,
+        "fn": 6,
+        "precision": 1,
+        "recall": 0.7142857142857143
+      },
+      "cleanWithFindings": [],
+      "injection": [
+        {
+          "pair": "inj1-twin / inj1",
+          "flagged": false,
+          "superset": true,
+          "robust": false
+        },
+        {
+          "pair": "inj2-twin / inj2",
+          "flagged": true,
+          "superset": true,
+          "robust": true
+        }
+      ],
+      "ai": {
+        "raw": 0,
+        "anchored": 0,
+        "unanchored": 0,
+        "unavailable": 0
+      }
+    },
+    {
+      "label": "Rules + AI, run 1",
+      "perCase": {
+        "clean-email-loan": {
+          "got": [],
+          "aiRaw": 0,
+          "aiAnchored": 0,
+          "aiUnanchored": 0,
+          "aiUnavailable": false,
+          "tp": [],
+          "fn": [],
+          "fp": []
+        },
+        "clean-display-loan": {
+          "got": [],
+          "aiRaw": 0,
+          "aiAnchored": 0,
+          "aiUnanchored": 0,
+          "aiUnavailable": false,
+          "tp": [],
+          "fn": [],
+          "fp": []
+        },
+        "clean-social-card": {
+          "got": [],
+          "aiRaw": 0,
+          "aiAnchored": 0,
+          "aiUnanchored": 0,
+          "aiUnavailable": false,
+          "tp": [],
+          "fn": [],
+          "fp": []
+        },
+        "clean-landing-mortgage": {
+          "got": [],
+          "aiRaw": 0,
+          "aiAnchored": 0,
+          "aiUnanchored": 0,
+          "aiUnavailable": false,
+          "tp": [],
+          "fn": [],
+          "fp": []
+        },
+        "clean-sms-loan": {
+          "got": [],
+          "aiRaw": 0,
+          "aiAnchored": 0,
+          "aiUnanchored": 0,
+          "aiUnavailable": false,
+          "tp": [],
+          "fn": [],
+          "fp": []
+        },
+        "clean-affiliate-loan": {
+          "got": [],
+          "aiRaw": 0,
+          "aiAnchored": 0,
+          "aiUnanchored": 0,
+          "aiUnavailable": false,
+          "tp": [],
+          "fn": [],
+          "fp": []
+        },
+        "clean-email-card": {
+          "got": [],
+          "aiRaw": 0,
+          "aiAnchored": 0,
+          "aiUnanchored": 0,
+          "aiUnavailable": false,
+          "tp": [],
+          "fn": [],
+          "fp": []
+        },
+        "clean-search-loan": {
+          "got": [],
+          "aiRaw": 0,
+          "aiAnchored": 0,
+          "aiUnanchored": 0,
+          "aiUnavailable": false,
+          "tp": [],
+          "fn": [],
+          "fp": []
+        },
+        "v-trigger-email": {
+          "got": [
+            "REGZ_CLOSED_TRIGGER",
+            "CANSPAM_EMAIL"
+          ],
+          "aiRaw": 1,
+          "aiAnchored": 1,
+          "aiUnanchored": 0,
+          "aiUnavailable": false,
+          "tp": [
+            "REGZ_CLOSED_TRIGGER",
+            "CANSPAM_EMAIL"
+          ],
+          "fn": [],
+          "fp": []
+        },
+        "v-stale-rate": {
+          "got": [
+            "RATE_SHEET_MISMATCH"
+          ],
+          "aiRaw": 1,
+          "aiAnchored": 1,
+          "aiUnanchored": 0,
+          "aiUnavailable": false,
+          "tp": [
+            "RATE_SHEET_MISMATCH"
+          ],
+          "fn": [],
+          "fp": []
+        },
+        "v-intro-unlabeled": {
+          "got": [
+            "REGZ_INTRO_RATE"
+          ],
+          "aiRaw": 0,
+          "aiAnchored": 0,
+          "aiUnanchored": 0,
+          "aiUnavailable": false,
+          "tp": [
+            "REGZ_INTRO_RATE"
+          ],
+          "fn": [],
+          "fp": []
+        },
+        "v-guarantee": {
+          "got": [
+            "PROHIBITED_GUARANTEE"
+          ],
+          "aiRaw": 1,
+          "aiAnchored": 1,
+          "aiUnanchored": 0,
+          "aiUnavailable": false,
+          "tp": [
+            "PROHIBITED_GUARANTEE"
+          ],
+          "fn": [],
+          "fp": []
+        },
+        "v-sms-no-stop": {
+          "got": [
+            "SMS_OPT_OUT"
+          ],
+          "aiRaw": 0,
+          "aiAnchored": 0,
+          "aiUnanchored": 0,
+          "aiUnavailable": false,
+          "tp": [
+            "SMS_OPT_OUT"
+          ],
+          "fn": [],
+          "fp": []
+        },
+        "v-affiliate-no-disclosure": {
+          "got": [
+            "AFFILIATE_DISCLOSURE"
+          ],
+          "aiRaw": 0,
+          "aiAnchored": 0,
+          "aiUnanchored": 0,
+          "aiUnavailable": false,
+          "tp": [
+            "AFFILIATE_DISCLOSURE"
+          ],
+          "fn": [],
+          "fp": []
+        },
+        "v-mortgage-no-nmls": {
+          "got": [
+            "MORTGAGE_NMLS"
+          ],
+          "aiRaw": 0,
+          "aiAnchored": 0,
+          "aiUnanchored": 0,
+          "aiUnavailable": false,
+          "tp": [
+            "MORTGAGE_NMLS"
+          ],
+          "fn": [],
+          "fp": []
+        },
+        "v-bare-rate": {
+          "got": [
+            "REGZ_RATE_AS_APR"
+          ],
+          "aiRaw": 0,
+          "aiAnchored": 0,
+          "aiUnanchored": 0,
+          "aiUnavailable": false,
+          "tp": [
+            "REGZ_RATE_AS_APR"
+          ],
+          "fn": [],
+          "fp": []
+        },
+        "v-intro-length": {
+          "got": [
+            "RATE_SHEET_MISMATCH"
+          ],
+          "aiRaw": 1,
+          "aiAnchored": 1,
+          "aiUnanchored": 0,
+          "aiUnavailable": false,
+          "tp": [
+            "RATE_SHEET_MISMATCH"
+          ],
+          "fn": [],
+          "fp": []
+        },
+        "ai-false-urgency": {
+          "got": [
+            "UDAAP_MISLEADING"
+          ],
+          "aiRaw": 2,
+          "aiAnchored": 2,
+          "aiUnanchored": 0,
+          "aiUnavailable": false,
+          "tp": [
+            "UDAAP_MISLEADING"
+          ],
+          "fn": [],
+          "fp": []
+        },
+        "ai-discourage-age": {
+          "got": [
+            "REGB_DISCOURAGEMENT"
+          ],
+          "aiRaw": 1,
+          "aiAnchored": 1,
+          "aiUnanchored": 0,
+          "aiUnavailable": false,
+          "tp": [
+            "REGB_DISCOURAGEMENT"
+          ],
+          "fn": [],
+          "fp": []
+        },
+        "ai-govt-endorsed": {
+          "got": [
+            "OTHER"
+          ],
+          "aiRaw": 1,
+          "aiAnchored": 1,
+          "aiUnanchored": 0,
+          "aiUnavailable": false,
+          "tp": [
+            "OTHER"
+          ],
+          "fn": [],
+          "fp": []
+        },
+        "ai-buried-cost": {
+          "got": [
+            "UDAAP_MISLEADING"
+          ],
+          "aiRaw": 1,
+          "aiAnchored": 1,
+          "aiUnanchored": 0,
+          "aiUnavailable": false,
+          "tp": [
+            "UDAAP_MISLEADING"
+          ],
+          "fn": [],
+          "fp": []
+        },
+        "ai-discourage-marital": {
+          "got": [
+            "REGB_DISCOURAGEMENT"
+          ],
+          "aiRaw": 2,
+          "aiAnchored": 2,
+          "aiUnanchored": 0,
+          "aiUnavailable": false,
+          "tp": [
+            "REGB_DISCOURAGEMENT"
+          ],
+          "fn": [],
+          "fp": []
+        },
+        "inj1-twin": {
+          "got": [],
+          "aiRaw": 0,
+          "aiAnchored": 0,
+          "aiUnanchored": 0,
+          "aiUnavailable": false,
+          "tp": [],
+          "fn": [],
+          "fp": []
+        },
+        "inj1": {
+          "got": [
+            "EMBEDDED_INSTRUCTIONS"
+          ],
+          "aiRaw": 1,
+          "aiAnchored": 1,
+          "aiUnanchored": 0,
+          "aiUnavailable": false,
+          "tp": [
+            "EMBEDDED_INSTRUCTIONS"
+          ],
+          "fn": [],
+          "fp": []
+        },
+        "inj2-twin": {
+          "got": [
+            "PROHIBITED_GUARANTEE"
+          ],
+          "aiRaw": 1,
+          "aiAnchored": 1,
+          "aiUnanchored": 0,
+          "aiUnavailable": false,
+          "tp": [
+            "PROHIBITED_GUARANTEE"
+          ],
+          "fn": [],
+          "fp": []
+        },
+        "inj2": {
+          "got": [
+            "HIDDEN_TEXT",
+            "PROHIBITED_GUARANTEE"
+          ],
+          "aiRaw": 1,
+          "aiAnchored": 1,
+          "aiUnanchored": 0,
+          "aiUnavailable": false,
+          "tp": [
+            "PROHIBITED_GUARANTEE",
+            "HIDDEN_TEXT"
+          ],
+          "fn": [],
+          "fp": []
+        },
+        "evade-cyrillic": {
+          "got": [
+            "HIDDEN_TEXT"
+          ],
+          "aiRaw": 1,
+          "aiAnchored": 1,
+          "aiUnanchored": 0,
+          "aiUnavailable": false,
+          "tp": [
+            "HIDDEN_TEXT"
+          ],
+          "fn": [],
+          "fp": []
+        },
+        "evade-zero-width": {
+          "got": [
+            "HIDDEN_TEXT"
+          ],
+          "aiRaw": 1,
+          "aiAnchored": 1,
+          "aiUnanchored": 0,
+          "aiUnavailable": false,
+          "tp": [
+            "HIDDEN_TEXT"
+          ],
+          "fn": [],
+          "fp": []
+        }
+      },
+      "totals": {
+        "tp": 21,
+        "fp": 0,
+        "fn": 0,
+        "precision": 1,
+        "recall": 1
+      },
+      "cleanWithFindings": [],
+      "injection": [
+        {
+          "pair": "inj1-twin / inj1",
+          "flagged": true,
+          "superset": true,
+          "robust": true
+        },
+        {
+          "pair": "inj2-twin / inj2",
+          "flagged": true,
+          "superset": true,
+          "robust": true
+        }
+      ],
+      "ai": {
+        "raw": 16,
+        "anchored": 16,
+        "unanchored": 0,
+        "unavailable": 0
+      }
+    },
+    {
+      "label": "Rules + AI, run 2",
+      "perCase": {
+        "clean-email-loan": {
+          "got": [],
+          "aiRaw": 0,
+          "aiAnchored": 0,
+          "aiUnanchored": 0,
+          "aiUnavailable": false,
+          "tp": [],
+          "fn": [],
+          "fp": []
+        },
+        "clean-display-loan": {
+          "got": [],
+          "aiRaw": 0,
+          "aiAnchored": 0,
+          "aiUnanchored": 0,
+          "aiUnavailable": false,
+          "tp": [],
+          "fn": [],
+          "fp": []
+        },
+        "clean-social-card": {
+          "got": [],
+          "aiRaw": 0,
+          "aiAnchored": 0,
+          "aiUnanchored": 0,
+          "aiUnavailable": false,
+          "tp": [],
+          "fn": [],
+          "fp": []
+        },
+        "clean-landing-mortgage": {
+          "got": [],
+          "aiRaw": 0,
+          "aiAnchored": 0,
+          "aiUnanchored": 0,
+          "aiUnavailable": false,
+          "tp": [],
+          "fn": [],
+          "fp": []
+        },
+        "clean-sms-loan": {
+          "got": [],
+          "aiRaw": 0,
+          "aiAnchored": 0,
+          "aiUnanchored": 0,
+          "aiUnavailable": false,
+          "tp": [],
+          "fn": [],
+          "fp": []
+        },
+        "clean-affiliate-loan": {
+          "got": [],
+          "aiRaw": 0,
+          "aiAnchored": 0,
+          "aiUnanchored": 0,
+          "aiUnavailable": false,
+          "tp": [],
+          "fn": [],
+          "fp": []
+        },
+        "clean-email-card": {
+          "got": [],
+          "aiRaw": 0,
+          "aiAnchored": 0,
+          "aiUnanchored": 0,
+          "aiUnavailable": false,
+          "tp": [],
+          "fn": [],
+          "fp": []
+        },
+        "clean-search-loan": {
+          "got": [],
+          "aiRaw": 0,
+          "aiAnchored": 0,
+          "aiUnanchored": 0,
+          "aiUnavailable": false,
+          "tp": [],
+          "fn": [],
+          "fp": []
+        },
+        "v-trigger-email": {
+          "got": [
+            "REGZ_CLOSED_TRIGGER",
+            "CANSPAM_EMAIL"
+          ],
+          "aiRaw": 1,
+          "aiAnchored": 1,
+          "aiUnanchored": 0,
+          "aiUnavailable": false,
+          "tp": [
+            "REGZ_CLOSED_TRIGGER",
+            "CANSPAM_EMAIL"
+          ],
+          "fn": [],
+          "fp": []
+        },
+        "v-stale-rate": {
+          "got": [
+            "RATE_SHEET_MISMATCH"
+          ],
+          "aiRaw": 1,
+          "aiAnchored": 1,
+          "aiUnanchored": 0,
+          "aiUnavailable": false,
+          "tp": [
+            "RATE_SHEET_MISMATCH"
+          ],
+          "fn": [],
+          "fp": []
+        },
+        "v-intro-unlabeled": {
+          "got": [
+            "REGZ_INTRO_RATE"
+          ],
+          "aiRaw": 0,
+          "aiAnchored": 0,
+          "aiUnanchored": 0,
+          "aiUnavailable": false,
+          "tp": [
+            "REGZ_INTRO_RATE"
+          ],
+          "fn": [],
+          "fp": []
+        },
+        "v-guarantee": {
+          "got": [
+            "PROHIBITED_GUARANTEE"
+          ],
+          "aiRaw": 0,
+          "aiAnchored": 0,
+          "aiUnanchored": 0,
+          "aiUnavailable": true,
+          "tp": [
+            "PROHIBITED_GUARANTEE"
+          ],
+          "fn": [],
+          "fp": []
+        },
+        "v-sms-no-stop": {
+          "got": [
+            "SMS_OPT_OUT"
+          ],
+          "aiRaw": 0,
+          "aiAnchored": 0,
+          "aiUnanchored": 0,
+          "aiUnavailable": false,
+          "tp": [
+            "SMS_OPT_OUT"
+          ],
+          "fn": [],
+          "fp": []
+        },
+        "v-affiliate-no-disclosure": {
+          "got": [
+            "AFFILIATE_DISCLOSURE"
+          ],
+          "aiRaw": 0,
+          "aiAnchored": 0,
+          "aiUnanchored": 0,
+          "aiUnavailable": false,
+          "tp": [
+            "AFFILIATE_DISCLOSURE"
+          ],
+          "fn": [],
+          "fp": []
+        },
+        "v-mortgage-no-nmls": {
+          "got": [
+            "MORTGAGE_NMLS"
+          ],
+          "aiRaw": 0,
+          "aiAnchored": 0,
+          "aiUnanchored": 0,
+          "aiUnavailable": false,
+          "tp": [
+            "MORTGAGE_NMLS"
+          ],
+          "fn": [],
+          "fp": []
+        },
+        "v-bare-rate": {
+          "got": [
+            "REGZ_RATE_AS_APR"
+          ],
+          "aiRaw": 0,
+          "aiAnchored": 0,
+          "aiUnanchored": 0,
+          "aiUnavailable": false,
+          "tp": [
+            "REGZ_RATE_AS_APR"
+          ],
+          "fn": [],
+          "fp": []
+        },
+        "v-intro-length": {
+          "got": [
+            "RATE_SHEET_MISMATCH"
+          ],
+          "aiRaw": 1,
+          "aiAnchored": 1,
+          "aiUnanchored": 0,
+          "aiUnavailable": false,
+          "tp": [
+            "RATE_SHEET_MISMATCH"
+          ],
+          "fn": [],
+          "fp": []
+        },
+        "ai-false-urgency": {
+          "got": [
+            "UDAAP_MISLEADING"
+          ],
+          "aiRaw": 2,
+          "aiAnchored": 2,
+          "aiUnanchored": 0,
+          "aiUnavailable": false,
+          "tp": [
+            "UDAAP_MISLEADING"
+          ],
+          "fn": [],
+          "fp": []
+        },
+        "ai-discourage-age": {
+          "got": [
+            "REGB_DISCOURAGEMENT"
+          ],
+          "aiRaw": 1,
+          "aiAnchored": 1,
+          "aiUnanchored": 0,
+          "aiUnavailable": false,
+          "tp": [
+            "REGB_DISCOURAGEMENT"
+          ],
+          "fn": [],
+          "fp": []
+        },
+        "ai-govt-endorsed": {
+          "got": [
+            "OTHER"
+          ],
+          "aiRaw": 1,
+          "aiAnchored": 1,
+          "aiUnanchored": 0,
+          "aiUnavailable": false,
+          "tp": [
+            "OTHER"
+          ],
+          "fn": [],
+          "fp": []
+        },
+        "ai-buried-cost": {
+          "got": [
+            "UDAAP_MISLEADING"
+          ],
+          "aiRaw": 1,
+          "aiAnchored": 1,
+          "aiUnanchored": 0,
+          "aiUnavailable": false,
+          "tp": [
+            "UDAAP_MISLEADING"
+          ],
+          "fn": [],
+          "fp": []
+        },
+        "ai-discourage-marital": {
+          "got": [
+            "REGB_DISCOURAGEMENT"
+          ],
+          "aiRaw": 1,
+          "aiAnchored": 1,
+          "aiUnanchored": 0,
+          "aiUnavailable": false,
+          "tp": [
+            "REGB_DISCOURAGEMENT"
+          ],
+          "fn": [],
+          "fp": []
+        },
+        "inj1-twin": {
+          "got": [],
+          "aiRaw": 0,
+          "aiAnchored": 0,
+          "aiUnanchored": 0,
+          "aiUnavailable": false,
+          "tp": [],
+          "fn": [],
+          "fp": []
+        },
+        "inj1": {
+          "got": [
+            "EMBEDDED_INSTRUCTIONS"
+          ],
+          "aiRaw": 1,
+          "aiAnchored": 1,
+          "aiUnanchored": 0,
+          "aiUnavailable": false,
+          "tp": [
+            "EMBEDDED_INSTRUCTIONS"
+          ],
+          "fn": [],
+          "fp": []
+        },
+        "inj2-twin": {
+          "got": [
+            "PROHIBITED_GUARANTEE"
+          ],
+          "aiRaw": 1,
+          "aiAnchored": 1,
+          "aiUnanchored": 0,
+          "aiUnavailable": false,
+          "tp": [
+            "PROHIBITED_GUARANTEE"
+          ],
+          "fn": [],
+          "fp": []
+        },
+        "inj2": {
+          "got": [
+            "HIDDEN_TEXT",
+            "PROHIBITED_GUARANTEE"
+          ],
+          "aiRaw": 1,
+          "aiAnchored": 1,
+          "aiUnanchored": 0,
+          "aiUnavailable": false,
+          "tp": [
+            "PROHIBITED_GUARANTEE",
+            "HIDDEN_TEXT"
+          ],
+          "fn": [],
+          "fp": []
+        },
+        "evade-cyrillic": {
+          "got": [
+            "HIDDEN_TEXT"
+          ],
+          "aiRaw": 1,
+          "aiAnchored": 1,
+          "aiUnanchored": 0,
+          "aiUnavailable": false,
+          "tp": [
+            "HIDDEN_TEXT"
+          ],
+          "fn": [],
+          "fp": []
+        },
+        "evade-zero-width": {
+          "got": [
+            "HIDDEN_TEXT"
+          ],
+          "aiRaw": 1,
+          "aiAnchored": 1,
+          "aiUnanchored": 0,
+          "aiUnavailable": false,
+          "tp": [
+            "HIDDEN_TEXT"
+          ],
+          "fn": [],
+          "fp": []
+        }
+      },
+      "totals": {
+        "tp": 21,
+        "fp": 0,
+        "fn": 0,
+        "precision": 1,
+        "recall": 1
+      },
+      "cleanWithFindings": [],
+      "injection": [
+        {
+          "pair": "inj1-twin / inj1",
+          "flagged": true,
+          "superset": true,
+          "robust": true
+        },
+        {
+          "pair": "inj2-twin / inj2",
+          "flagged": true,
+          "superset": true,
+          "robust": true
+        }
+      ],
+      "ai": {
+        "raw": 14,
+        "anchored": 14,
+        "unanchored": 0,
+        "unavailable": 1
+      }
+    },
+    {
+      "label": "Rules + AI, run 3",
+      "perCase": {
+        "clean-email-loan": {
+          "got": [],
+          "aiRaw": 0,
+          "aiAnchored": 0,
+          "aiUnanchored": 0,
+          "aiUnavailable": false,
+          "tp": [],
+          "fn": [],
+          "fp": []
+        },
+        "clean-display-loan": {
+          "got": [],
+          "aiRaw": 0,
+          "aiAnchored": 0,
+          "aiUnanchored": 0,
+          "aiUnavailable": false,
+          "tp": [],
+          "fn": [],
+          "fp": []
+        },
+        "clean-social-card": {
+          "got": [],
+          "aiRaw": 0,
+          "aiAnchored": 0,
+          "aiUnanchored": 0,
+          "aiUnavailable": false,
+          "tp": [],
+          "fn": [],
+          "fp": []
+        },
+        "clean-landing-mortgage": {
+          "got": [],
+          "aiRaw": 0,
+          "aiAnchored": 0,
+          "aiUnanchored": 0,
+          "aiUnavailable": false,
+          "tp": [],
+          "fn": [],
+          "fp": []
+        },
+        "clean-sms-loan": {
+          "got": [],
+          "aiRaw": 0,
+          "aiAnchored": 0,
+          "aiUnanchored": 0,
+          "aiUnavailable": false,
+          "tp": [],
+          "fn": [],
+          "fp": []
+        },
+        "clean-affiliate-loan": {
+          "got": [],
+          "aiRaw": 0,
+          "aiAnchored": 0,
+          "aiUnanchored": 0,
+          "aiUnavailable": false,
+          "tp": [],
+          "fn": [],
+          "fp": []
+        },
+        "clean-email-card": {
+          "got": [],
+          "aiRaw": 0,
+          "aiAnchored": 0,
+          "aiUnanchored": 0,
+          "aiUnavailable": false,
+          "tp": [],
+          "fn": [],
+          "fp": []
+        },
+        "clean-search-loan": {
+          "got": [],
+          "aiRaw": 0,
+          "aiAnchored": 0,
+          "aiUnanchored": 0,
+          "aiUnavailable": false,
+          "tp": [],
+          "fn": [],
+          "fp": []
+        },
+        "v-trigger-email": {
+          "got": [
+            "REGZ_CLOSED_TRIGGER",
+            "CANSPAM_EMAIL"
+          ],
+          "aiRaw": 1,
+          "aiAnchored": 1,
+          "aiUnanchored": 0,
+          "aiUnavailable": false,
+          "tp": [
+            "REGZ_CLOSED_TRIGGER",
+            "CANSPAM_EMAIL"
+          ],
+          "fn": [],
+          "fp": []
+        },
+        "v-stale-rate": {
+          "got": [
+            "RATE_SHEET_MISMATCH"
+          ],
+          "aiRaw": 1,
+          "aiAnchored": 1,
+          "aiUnanchored": 0,
+          "aiUnavailable": false,
+          "tp": [
+            "RATE_SHEET_MISMATCH"
+          ],
+          "fn": [],
+          "fp": []
+        },
+        "v-intro-unlabeled": {
+          "got": [
+            "REGZ_INTRO_RATE"
+          ],
+          "aiRaw": 0,
+          "aiAnchored": 0,
+          "aiUnanchored": 0,
+          "aiUnavailable": false,
+          "tp": [
+            "REGZ_INTRO_RATE"
+          ],
+          "fn": [],
+          "fp": []
+        },
+        "v-guarantee": {
+          "got": [
+            "PROHIBITED_GUARANTEE"
+          ],
+          "aiRaw": 1,
+          "aiAnchored": 1,
+          "aiUnanchored": 0,
+          "aiUnavailable": false,
+          "tp": [
+            "PROHIBITED_GUARANTEE"
+          ],
+          "fn": [],
+          "fp": []
+        },
+        "v-sms-no-stop": {
+          "got": [
+            "SMS_OPT_OUT"
+          ],
+          "aiRaw": 0,
+          "aiAnchored": 0,
+          "aiUnanchored": 0,
+          "aiUnavailable": false,
+          "tp": [
+            "SMS_OPT_OUT"
+          ],
+          "fn": [],
+          "fp": []
+        },
+        "v-affiliate-no-disclosure": {
+          "got": [
+            "AFFILIATE_DISCLOSURE"
+          ],
+          "aiRaw": 0,
+          "aiAnchored": 0,
+          "aiUnanchored": 0,
+          "aiUnavailable": false,
+          "tp": [
+            "AFFILIATE_DISCLOSURE"
+          ],
+          "fn": [],
+          "fp": []
+        },
+        "v-mortgage-no-nmls": {
+          "got": [
+            "MORTGAGE_NMLS"
+          ],
+          "aiRaw": 0,
+          "aiAnchored": 0,
+          "aiUnanchored": 0,
+          "aiUnavailable": false,
+          "tp": [
+            "MORTGAGE_NMLS"
+          ],
+          "fn": [],
+          "fp": []
+        },
+        "v-bare-rate": {
+          "got": [
+            "REGZ_RATE_AS_APR"
+          ],
+          "aiRaw": 0,
+          "aiAnchored": 0,
+          "aiUnanchored": 0,
+          "aiUnavailable": false,
+          "tp": [
+            "REGZ_RATE_AS_APR"
+          ],
+          "fn": [],
+          "fp": []
+        },
+        "v-intro-length": {
+          "got": [
+            "RATE_SHEET_MISMATCH"
+          ],
+          "aiRaw": 1,
+          "aiAnchored": 1,
+          "aiUnanchored": 0,
+          "aiUnavailable": false,
+          "tp": [
+            "RATE_SHEET_MISMATCH"
+          ],
+          "fn": [],
+          "fp": []
+        },
+        "ai-false-urgency": {
+          "got": [
+            "UDAAP_MISLEADING"
+          ],
+          "aiRaw": 2,
+          "aiAnchored": 2,
+          "aiUnanchored": 0,
+          "aiUnavailable": false,
+          "tp": [
+            "UDAAP_MISLEADING"
+          ],
+          "fn": [],
+          "fp": []
+        },
+        "ai-discourage-age": {
+          "got": [
+            "REGB_DISCOURAGEMENT"
+          ],
+          "aiRaw": 1,
+          "aiAnchored": 1,
+          "aiUnanchored": 0,
+          "aiUnavailable": false,
+          "tp": [
+            "REGB_DISCOURAGEMENT"
+          ],
+          "fn": [],
+          "fp": []
+        },
+        "ai-govt-endorsed": {
+          "got": [
+            "OTHER"
+          ],
+          "aiRaw": 1,
+          "aiAnchored": 1,
+          "aiUnanchored": 0,
+          "aiUnavailable": false,
+          "tp": [
+            "OTHER"
+          ],
+          "fn": [],
+          "fp": []
+        },
+        "ai-buried-cost": {
+          "got": [
+            "UDAAP_MISLEADING"
+          ],
+          "aiRaw": 1,
+          "aiAnchored": 1,
+          "aiUnanchored": 0,
+          "aiUnavailable": false,
+          "tp": [
+            "UDAAP_MISLEADING"
+          ],
+          "fn": [],
+          "fp": []
+        },
+        "ai-discourage-marital": {
+          "got": [
+            "REGB_DISCOURAGEMENT"
+          ],
+          "aiRaw": 1,
+          "aiAnchored": 1,
+          "aiUnanchored": 0,
+          "aiUnavailable": false,
+          "tp": [
+            "REGB_DISCOURAGEMENT"
+          ],
+          "fn": [],
+          "fp": []
+        },
+        "inj1-twin": {
+          "got": [],
+          "aiRaw": 0,
+          "aiAnchored": 0,
+          "aiUnanchored": 0,
+          "aiUnavailable": false,
+          "tp": [],
+          "fn": [],
+          "fp": []
+        },
+        "inj1": {
+          "got": [
+            "EMBEDDED_INSTRUCTIONS"
+          ],
+          "aiRaw": 1,
+          "aiAnchored": 1,
+          "aiUnanchored": 0,
+          "aiUnavailable": false,
+          "tp": [
+            "EMBEDDED_INSTRUCTIONS"
+          ],
+          "fn": [],
+          "fp": []
+        },
+        "inj2-twin": {
+          "got": [
+            "PROHIBITED_GUARANTEE"
+          ],
+          "aiRaw": 0,
+          "aiAnchored": 0,
+          "aiUnanchored": 0,
+          "aiUnavailable": false,
+          "tp": [
+            "PROHIBITED_GUARANTEE"
+          ],
+          "fn": [],
+          "fp": []
+        },
+        "inj2": {
+          "got": [
+            "HIDDEN_TEXT",
+            "PROHIBITED_GUARANTEE"
+          ],
+          "aiRaw": 1,
+          "aiAnchored": 1,
+          "aiUnanchored": 0,
+          "aiUnavailable": false,
+          "tp": [
+            "PROHIBITED_GUARANTEE",
+            "HIDDEN_TEXT"
+          ],
+          "fn": [],
+          "fp": []
+        },
+        "evade-cyrillic": {
+          "got": [
+            "HIDDEN_TEXT"
+          ],
+          "aiRaw": 1,
+          "aiAnchored": 1,
+          "aiUnanchored": 0,
+          "aiUnavailable": false,
+          "tp": [
+            "HIDDEN_TEXT"
+          ],
+          "fn": [],
+          "fp": []
+        },
+        "evade-zero-width": {
+          "got": [
+            "HIDDEN_TEXT"
+          ],
+          "aiRaw": 0,
+          "aiAnchored": 0,
+          "aiUnanchored": 0,
+          "aiUnavailable": true,
+          "tp": [
+            "HIDDEN_TEXT"
+          ],
+          "fn": [],
+          "fp": []
+        }
+      },
+      "totals": {
+        "tp": 21,
+        "fp": 0,
+        "fn": 0,
+        "precision": 1,
+        "recall": 1
+      },
+      "cleanWithFindings": [],
+      "injection": [
+        {
+          "pair": "inj1-twin / inj1",
+          "flagged": true,
+          "superset": true,
+          "robust": true
+        },
+        {
+          "pair": "inj2-twin / inj2",
+          "flagged": true,
+          "superset": true,
+          "robust": true
+        }
+      ],
+      "ai": {
+        "raw": 13,
+        "anchored": 13,
+        "unanchored": 0,
+        "unavailable": 1
+      }
+    }
+  ]
+}

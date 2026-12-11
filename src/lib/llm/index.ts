@@ -31,15 +31,19 @@ export function llmModel(): string {
 export async function judge(
   input: PromptInput,
   beforeCall?: () => Promise<{ ok: true } | { ok: false; reason: "rate_limited" | "budget_exhausted" }>,
+  // The eval turns the cache off to measure run-to-run variance (and so it never
+  // touches a database).
+  options: { cache?: boolean } = {},
 ): Promise<JudgeResult> {
+  const useCache = options.cache ?? true;
   const model = llmModel();
   const user = buildUserMessage(input);
   // Cache on the exact prompt and model: the same check never pays twice.
   const key = createHash("sha256").update(JSON.stringify([model, PROMPT_VERSION, SYSTEM_PROMPT, user])).digest("hex");
   const started = Date.now();
-  const db = getDb();
+  const db = useCache ? getDb() : null;
 
-  const [hit] = await db.select().from(llmCache).where(eq(llmCache.key, key));
+  const [hit] = db ? await db.select().from(llmCache).where(eq(llmCache.key, key)) : [];
   if (hit) {
     const parsed = LlmOutputSchema.safeParse(hit.response);
     if (parsed.success) return { status: "ok", findings: parsed.data.findings, model, cached: true, latencyMs: Date.now() - started };
@@ -62,7 +66,7 @@ export async function judge(
         lastError = "invalid_response";
         continue;
       }
-      await db.insert(llmCache).values({ key, response: parsed.data }).onConflictDoNothing();
+      if (db) await db.insert(llmCache).values({ key, response: parsed.data }).onConflictDoNothing();
       return { status: "ok", findings: parsed.data.findings, model, cached: false, latencyMs: Date.now() - started };
     } catch (err) {
       lastError = errorKind(err);

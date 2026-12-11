@@ -12,7 +12,8 @@
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate",
     "seed": "tsx scripts/seed.mts",
-    "start:test": "node scripts/start-test-server.mjs"
+    "start:test": "node scripts/start-test-server.mjs",
+    "eval": "tsx scripts/eval.mts"
   },
   "dependencies": {
     "@google/genai": "^3.9.0",
