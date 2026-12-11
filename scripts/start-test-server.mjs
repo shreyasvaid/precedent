@@ -21,5 +21,12 @@ console.log(`Starting the app on port ${port} against the test database branch.`
 spawn("npx", ["next", "start", "-p", port], {
   stdio: "inherit",
   // Variables set here win over .env.local, which Next only uses for unset ones.
-  env: { ...process.env, DATABASE_URL: env.DATABASE_URL_TEST, DATABASE_URL_UNPOOLED: env.DATABASE_URL_TEST_UNPOOLED ?? env.DATABASE_URL_TEST },
+  // The app runs as the least-privilege role when it exists on the test branch;
+  // the owner connection is only for the demo reset, as in production.
+  env: {
+    ...process.env,
+    DATABASE_URL: env.DATABASE_URL_TEST_APP ?? env.DATABASE_URL_TEST,
+    DATABASE_URL_OWNER: env.DATABASE_URL_TEST,
+    DATABASE_URL_UNPOOLED: env.DATABASE_URL_TEST_UNPOOLED ?? env.DATABASE_URL_TEST,
+  },
 });

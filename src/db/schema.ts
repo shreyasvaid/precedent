@@ -206,12 +206,12 @@ export const precedents = pgTable(
     channelGroup: text().notNull(),
     rateSheetVersion: text().notNull(),
     exampleText: text().notNull(),
-    sourceDecisionId: integer()
-      .notNull()
-      .references(() => decisions.id),
-    sourceAssetId: integer()
-      .notNull()
-      .references(() => assets.id),
+    // Where the precedent came from: a reviewer's approval of an asset, or an
+    // import of copy approved before this tool existed (e.g. the Excel tracker).
+    origin: text({ enum: ["decision", "import"] }).notNull().default("decision"),
+    sourceDecisionId: integer().references(() => decisions.id),
+    sourceAssetId: integer().references(() => assets.id),
+    importNote: text(), // for imports: where the approval is recorded, e.g. "Tracker row 214"
     approvedBy: integer()
       .notNull()
       .references(() => users.id),
@@ -238,9 +238,11 @@ export const auditEvents = pgTable(
     actorId: integer().references(() => users.id),
     type: text().notNull(),
     payload: jsonb().notNull().default({}),
-    // Filled by a BEFORE INSERT trigger once the hash chain is added (M6).
+    // Hash chain, filled by a BEFORE INSERT trigger (drizzle/0008): the previous
+    // event's hash, this event's hash, and when it was linked into the chain.
     prevHash: text(),
     hash: text(),
+    chainedAt: timestamp({ withTimezone: true }),
     createdAt: createdAt(),
   },
   (t) => [index().on(t.assetId)],

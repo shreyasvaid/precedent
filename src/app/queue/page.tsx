@@ -3,9 +3,9 @@ import { Suspense } from "react";
 import { PageSkeleton } from "@/components/PageSkeleton";
 import Link from "next/link";
 import { AssetMeta, cx, RiskLabel, timeAgo } from "@/components/ui";
-import { eq } from "drizzle-orm";
+import { desc, eq } from "drizzle-orm";
 import { getDb } from "@/db/client";
-import { assets } from "@/db/schema";
+import { assets, auditEvents } from "@/db/schema";
 import { parseId } from "@/lib/ids";
 import { listQueue, queueMetrics } from "@/lib/queue";
 import { requireUser } from "@/lib/session";
@@ -16,7 +16,14 @@ function pct(value: number | null) {
 
 async function QueueContent({ searchParams }: PageProps<"/queue">) {
   await requireUser("reviewer");
-  const [items, metrics, params] = await Promise.all([listQueue(), queueMetrics(), searchParams]);
+  const [items, metrics, params, seededRows] = await Promise.all([
+    listQueue(),
+    queueMetrics(),
+    searchParams,
+    getDb().select({ at: auditEvents.createdAt }).from(auditEvents).where(eq(auditEvents.type, "demo_seeded")).orderBy(desc(auditEvents.id)).limit(1),
+  ]);
+  // The metrics include seeded history when the demo was loaded.
+  const seeded = seededRows[0]?.at ?? null;
   // Only a numeric id is ever shown, so a crafted link can't put text on the page.
   const decidedId = parseId(params.decided);
   // Name the asset (by its title) rather than an id, and only for a real asset.
@@ -47,6 +54,11 @@ async function QueueContent({ searchParams }: PageProps<"/queue">) {
         </p>
       )}
 
+      {seeded && (
+        <p className="mt-2 text-xs text-slate-600">
+          Includes demo data: fictional assets with backdated history, loaded {seeded.toLocaleDateString("en-US", { month: "short", day: "numeric" })}.
+        </p>
+      )}
       <div className="mt-4 grid gap-3 sm:grid-cols-3">
         {stats.map((s) => (
           <div key={s.label} className="rounded-md border border-slate-200 bg-white p-3">

@@ -10,7 +10,10 @@ export async function AppHeader() {
           { href: "/submit", label: "New submission" },
         ]
       : user?.role === "reviewer"
-        ? [{ href: "/queue", label: "Review queue" }]
+        ? [
+            { href: "/queue", label: "Review queue" },
+            { href: "/precedents", label: "Precedents" },
+          ]
         : [];
   return (
     <header className="border-b border-slate-200 bg-white">

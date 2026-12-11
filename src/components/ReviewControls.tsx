@@ -49,7 +49,7 @@ export function FindingControls({ finding }: { finding: ListedFinding }) {
   );
 }
 
-export function RevokeForm({ precedentId, assetId }: { precedentId: number; assetId: number }) {
+export function RevokeForm({ precedentId, assetId, from }: { precedentId: number; assetId?: number; from?: "precedents" }) {
   return (
     <details className="mt-1">
       <summary className="cursor-pointer text-xs text-slate-600 hover:text-slate-800">Revoke this precedent</summary>
@@ -58,7 +58,8 @@ export function RevokeForm({ precedentId, assetId }: { precedentId: number; asse
       </p>
       <form action={revokePrecedent} className="mt-1 flex gap-1">
         <input type="hidden" name="precedentId" value={precedentId} />
-        <input type="hidden" name="assetId" value={assetId} />
+        {assetId && <input type="hidden" name="assetId" value={assetId} />}
+        {from && <input type="hidden" name="from" value={from} />}
         <input name="reason" required maxLength={300} placeholder="Why? (logged)" aria-label="Reason for revoking (logged)" className={`${input} py-0.5 text-xs`} />
         <button className={`${button.secondary} py-0.5 text-xs`}>Revoke</button>
       </form>

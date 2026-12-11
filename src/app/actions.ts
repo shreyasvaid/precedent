@@ -23,6 +23,7 @@ import { anchorFindings } from "@/lib/llm/anchor";
 import { judge, llmEnabled } from "@/lib/llm";
 import { PROMPT_VERSION } from "@/lib/llm/prompt";
 import { clientIp, takeLlmBudget } from "@/lib/ratelimit";
+import { planImport } from "@/lib/import";
 import { loadPrecedentIndex, overlaps, preflight } from "@/lib/preflight";
 import { imageTextFindings } from "@/rules/image-text";
 import { approvalBlockers, DISMISS_REASONS, requestChangesBlockers } from "@/lib/review";
@@ -503,10 +504,10 @@ export async function revokePrecedent(formData: FormData) {
   const reviewer = await requireReviewer();
   const precedentId = parseId(formData.get("precedentId"));
   const returnTo = parseId(formData.get("assetId"));
-  const back = returnTo ? `/review/${returnTo}` : "/queue";
+  const back = formData.get("from") === "precedents" ? "/precedents" : returnTo ? `/review/${returnTo}` : "/queue";
   const reason = cleanText(formData.get("reason"), 300);
   if (!precedentId) redirect(back);
-  if (!reason) redirect(returnTo ? `${back}?error=revoke-reason` : back);
+  if (!reason) redirect(`${back}?error=revoke-reason`);
 
   await getDb().transaction(async (tx) => {
     // Assets still in progress whose sentences lean on this precedent. Lock them
@@ -532,7 +533,7 @@ export async function revokePrecedent(formData: FormData) {
     if (!revoked) return;
     for (const id of assetIds) await recomputeAsset(tx, id);
     await logAudit(tx, {
-      assetId: revoked.sourceAssetId,
+      assetId: revoked.sourceAssetId, // null for an imported precedent
       actorId: reviewer.id,
       type: "precedent_revoked",
       payload: { precedentId, text: revoked.exampleText, reason, assetsAffected: assetIds },
@@ -679,4 +680,69 @@ export async function runAiCheck(rawVersionId: number, retry = false): Promise<v
     console.error("AI pass failed:", (err as Error)?.name ?? "error");
     await finish({ llmStatus: "unavailable", error: "provider_error" }).catch(() => undefined);
   }
+}
+
+// ---------------------------------------------------------------- importing approved copy
+
+export type ImportState =
+  | { error?: string; imported?: number; skipped?: { text: string; reason: string }[]; values?: Record<string, string> }
+  | undefined;
+
+const importSchema = z.object({
+  product: z.enum(PRODUCTS, { error: "Pick a product." }),
+  channel: z.enum(CHANNELS, { error: "Pick a channel." }),
+  note: z
+    .string({ error: "Say where this approval is recorded, e.g. \"Excel tracker, rows 101-118\"." })
+    .trim()
+    .min(3, "Say where this approval is recorded, e.g. \"Excel tracker, rows 101-118\".")
+    .max(200)
+    .refine(noControlChars, "Remove the control characters from the note."),
+  text: contentField,
+});
+
+// Adds copy approved before this tool existed to the library. Every sentence is
+// checked like an approval would be; only clean, complete sentences go in.
+export async function importApprovedCopy(_prev: ImportState, formData: FormData): Promise<ImportState> {
+  const reviewer = await getCurrentUser();
+  if (!reviewer || reviewer.role !== "reviewer") return { error: "Only compliance reviewers can import approved copy." };
+  const fields = Object.fromEntries([...formData.entries()].filter(([, v]) => typeof v === "string")) as Record<string, string>;
+  const parsed = importSchema.safeParse(fields);
+  if (!parsed.success) return { error: parsed.error.issues[0].message, values: fields };
+  const { product, channel, note, text } = parsed.data;
+
+  const plan = planImport(text, { product, channel }, await loadPrecedentIndex(product, channel));
+  const toImport = plan.filter((o) => o.result === "import").map((o) => o.sentence);
+  let imported = 0;
+  await getDb().transaction(async (tx) => {
+    if (toImport.length) {
+      const rows = await tx
+        .insert(precedents)
+        .values(
+          toImport.map((c) => ({
+            exactHash: c.exactHash,
+            templateHash: c.templateHash,
+            product,
+            channelGroup: channelGroupOf(channel),
+            rateSheetVersion: RATE_SHEET_VERSION,
+            exampleText: c.text,
+            origin: "import" as const,
+            importNote: note,
+            approvedBy: reviewer.id,
+          })),
+        )
+        .onConflictDoNothing({ target: precedents.exactHash, where: isNull(precedents.revokedAt) })
+        .returning({ id: precedents.id });
+      imported = rows.length;
+    }
+    await logAudit(tx, {
+      actorId: reviewer.id,
+      type: "precedents_imported",
+      payload: { product, channel, note, imported, skipped: plan.length - toImport.length },
+    });
+  });
+  revalidatePath("/precedents");
+  return {
+    imported,
+    skipped: plan.flatMap((o) => (o.result === "skip" ? [{ text: o.sentence.text, reason: o.reason }] : [])),
+  };
 }

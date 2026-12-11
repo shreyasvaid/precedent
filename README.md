@@ -4,7 +4,7 @@ Marketing compliance review for ClearPath Financial, a fictional consumer lender
 
 - **Live URL:** TODO (Vercel URL)
 - **Demo video:** TODO (Loom, about 2.5 min)
-- **2-minute demo path:** TODO. This needs the M6 seed. Today `npm run seed` creates only the five personas, so a fresh database starts with an empty queue. Planned path: "Pick Jordan Lee (Reviewer) and open the item showing 3 of 22 sentences need review."
+- **2-minute demo path:** pick **Jordan Lee** (reviewer). The queue shows 7 items and three throughput numbers. Open **"Spring savings email (long version)"**: 19 of its 22 sentences are greyed out as approved before, with who approved each, so only 3 need reading. Compare **"Rates display ad (May resend)"**, tagged **Fast lane** because it's an exact resend of an approved ad, and **"RateCompare Hub: personal loan review"**, an affiliate page with look-alike letters and an instruction aimed at the AI reviewer. Then open **Precedents** to see the library, import past approvals, or download the CSVs. As **Maya Chen**, submit an ad (or upload `scripts/fixtures/banner.png`) to see the pre-flight check.
 
 > All data is fictional. The rules are a simplified, representative set for a demo, not legal advice.
 
@@ -17,7 +17,7 @@ Marketing compliance review for ClearPath Financial, a fictional consumer lender
 | Fixes from two rounds of code review: race conditions, rule accuracy, precedent safety, hardening | Built (M3.5, M3.6) |
 | AI pass (Gemini, advisory, add-only, quote-anchored, rate-limited) | Built (M4) |
 | Image upload (PNG/JPEG) with text extraction, shown beside the text | Built (M5) |
-| Demo seed, reset route, audit hash chain, non-owner DB role, `/precedents` page, CSV export | Not built (M6) |
+| Demo seed and owner-only reset, audit hash chain, least-privilege DB role, `/precedents` library with import of past approvals, CSV exports | Built (M6) |
 | Evals | Not built (M7) |
 | Extra rules, URL ingestion, SLA/filters, metrics and audit pages, fallback LLM | Not built (M8–M12) |
 
@@ -90,7 +90,10 @@ TODO: 2–3 screenshots (queue with the "N of M" column, review page with greyed
    - **Request changes** requires either a note or at least one accepted finding.
    - On approval, a checklist of new and numbers-changed sentences decides which become precedents. Ineligible sentences are shown unticked and locked, with the reason.
 7. **Resubmit:** after changes are requested, the submitter's first edit creates v2. It is checked the same way, and the reviewer sees what is unchanged since v1.
-8. **Audit:** every state change writes a row to `audit_events`. A database trigger rejects `UPDATE` and `DELETE` on that table.
+8. **Audit:** every state change writes a row to `audit_events`, append-only and hash-chained (see [Security](#security)).
+9. **Precedent library** (`/precedents`, reviewers): every approved sentence with where it came from (an approval in an asset, or an import), who approved it and when, how often it has been reused, and revoked ones with the reason. Reviewers can revoke from here.
+10. **Import previously approved copy:** paste copy approved before this tool (e.g. from the Excel tracker) with a note on where that approval is recorded. Each sentence is checked like an approval: only complete sentences that no rule flags are added, and every skip is explained. This means the library doesn't start empty on day one.
+11. **CSV exports** (reviewers): the decisions log (what the Excel tracker used to hold) and the full audit log with its hashes. Cells that start like a spreadsheet formula (`=`, `+`, `-`, `@`) are prefixed so Excel shows them as text instead of running them (`src/lib/csv.ts`).
 
 ### Fixed rules (10)
 
@@ -187,10 +190,12 @@ Real authentication is out of scope. This section says what the build enforces a
 - Precedent inserts use `ON CONFLICT DO NOTHING`, so two approvals sharing a sentence both succeed with one precedent.
 - `scripts/e2e-hardening.mjs` tests these cases against a running server.
 
-**Audit log**
-- `audit_events` is append-only through a `BEFORE UPDATE OR DELETE` trigger (`drizzle/0001_audit_append_only.sql`). `scripts/verify-audit-trigger.mts` shows that both are rejected.
-- **Limit:** the app currently connects as the **database owner role**. That role can drop the trigger, and `TRUNCATE` is not blocked by a row trigger. The trigger stops accidental changes by the application, not a malicious owner.
-- Planned for M6: a hash chain (`prev_hash` and `hash` columns exist but are always null today) and an app role with only INSERT/SELECT on `audit_events`. Even then the log is tamper-evident against the application, not against the database owner. Production would anchor the head hash outside the database.
+**Audit log and database roles**
+- **Append-only:** a trigger rejects `UPDATE` and `DELETE` on `audit_events` (`drizzle/0001`).
+- **Hash chain:** a `BEFORE INSERT` trigger (`drizzle/0008`, `0010`) stores each event's `prev_hash` and its `hash` (SHA-256 over the previous hash and every field), under a lock so concurrent inserts can't fork the chain. `scripts/verify-audit-chain.mts` follows the links and reports any edit, deletion or out-of-band insert.
+- **Least-privilege app role:** the app connects as `precedent_app` (`scripts/setup-app-role.mts`), which can read and write the app's tables but on `audit_events` only `INSERT` and `SELECT`. Not being the table owner, it can't disable or drop the triggers, and it can't `TRUNCATE` anything. `scripts/verify-app-role.mts` proves each of these against the real database.
+- **The owner credential** (`DATABASE_URL_OWNER`) is used only by migrations, the seed and the token-protected demo reset (which needs `TRUNCATE`).
+- **What it proves, honestly:** the log is tamper-proof against the application and tamper-*evident* against anyone who edits the database without recomputing the chain (`scripts/verify-audit-trigger.mts` shows an owner's edit is detected). The owner could still rewrite the whole chain, and the demo reset truncates it on purpose. Production would anchor the latest hash outside the database (e.g. a daily signed checkpoint).
 
 **Input handling and headers**
 - Pasted content is capped at `MAX_CONTENT_CHARS` (default 8000), titles at 120 characters, notes at 2000 and reasons at 300.
@@ -213,7 +218,7 @@ Real authentication is out of scope. This section says what the build enforces a
 
 **Accepted risks in this build**
 - No real authentication.
-- **Shared demo state:** every visitor uses one database. Visitors can create assets, approve them, create precedents and revoke them, and those changes are visible to everyone. The reset route (`DEMO_RESET_TOKEN`) is not built yet. The e2e scripts also write test assets and precedents into whatever database the server points at.
+- **Shared demo state:** every visitor uses one database. Visitors can create assets, approve them, create precedents and revoke them, and those changes are visible to everyone until the owner resets the demo (`POST /api/demo/reset` with `DEMO_RESET_TOKEN`). The e2e scripts run against a separate test branch.
 - AI calls are rate-limited and budgeted (see [AI design](#ai-design)), but creating assets is not: anyone can add assets to the shared demo database. There is no URL fetching, so there is no SSRF surface.
 - A cross-origin server-action POST is blocked by Next's Origin check, but answered with a 500 rather than a 403.
 
@@ -224,11 +229,11 @@ Real authentication is out of scope. This section says what the build enforces a
 TODO (M7). Planned: about 16 cases in `evals/dataset.json` (clean, violating, 2 injection pairs, 1 evasion case). Report precision and recall per rule, false positives on clean cases, rules-only vs full mode, and injection robustness. Report honestly.
 
 What exists today:
-- **311 unit tests** (`npm test`): every fixed rule (positive and negative cases, pinned severities), segmentation and hashing (including "12 months vs 21 months does not match"), precedent eligibility, risk and Fast lane, review gates and separation of duties, cookie signing and id parsing.
+- **318 unit tests** (`npm test`): every fixed rule (positive and negative cases, pinned severities), segmentation and hashing (including "12 months vs 21 months does not match"), precedent eligibility, risk and Fast lane, review gates and separation of duties, cookie signing and id parsing.
 - **Two regression corpora** written during code review (`src/rules/__tests__/fixtures/`), run as tests:
   - 48 realistic **compliant** ads across every product and channel: **0 produce a finding** (an earlier version of the rules flagged 31% of them).
   - 79 in-scope **violating** ads, including evasion attempts: **72 are fully caught (91%)**, up from 44%. The 7 known misses are listed in `corpus.test.ts` and under [Known limitations](#known-limitations); 5 of them are evasion tricks that are still caught as `HIDDEN_TEXT` blockers.
-- **Five end-to-end scripts** that drive the real forms and server actions against a running server, sending the same Origin header a browser does (93 checks, including real AI and image-extraction calls; see [Run locally](#run-locally)). They run against a separate Neon test branch, never the production database.
+- **Six end-to-end scripts** that drive the real forms and server actions against a running server, sending the same Origin header a browser does (118 checks, including real AI and image-extraction calls; see [Run locally](#run-locally)). They run against a separate Neon test branch, as the least-privilege app role, never the production database.
 
 ---
 
@@ -279,8 +284,8 @@ What exists today:
 | `check_runs` | One per check: AI status (pending, running, ok, unavailable, skipped), error reason, model, prompt version, latency, unanchored quotes dropped |
 | `review_opens` | First time each reviewer opened each version (for time to decision) |
 | `decisions` | Approve / request changes, bound to a version and its `content_hash` |
-| `precedents` | Approved sentences with provenance (decision, source asset, approver) and revocation |
-| `audit_events` | Append-only event log |
+| `precedents` | Approved sentences with provenance: from a decision (source asset and decision) or an import (`import_note`), approver, and revocation |
+| `audit_events` | Append-only, hash-chained event log (`prev_hash`, `hash`, `chained_at`) |
 | `llm_cache` | Validated AI responses keyed by a hash of the exact prompt and model |
 | `rate_limits` | Fixed-window counters for AI calls |
 
@@ -304,7 +309,7 @@ What exists today:
 - **Median time to decision:** median minutes from the deciding reviewer's first opening of that version to the decision.
   - An "open" is recorded when the review page is rendered while the asset is in review, even if the reviewer only glanced at it.
   - Opens by other reviewers are ignored.
-- Until the M6 seed exists, these numbers come only from whatever is in the database. TODO: label seeded numbers "demo data" in the UI.
+- After the demo is loaded, these numbers include the seeded, backdated history, and the queue says so ("Includes demo data").
 
 ### Known limitations
 
@@ -341,7 +346,7 @@ What exists today:
 
 ## What I'd do next
 
-- A claims library marketers compose from
+- A claims library marketers compose from (the precedent library is the start of it)
 - Precedent expiry dates
 - Affiliate drift monitoring (crawl and diff against the approved version, with an SSRF guard)
 - URL ingestion, image and PDF review, conspicuousness checks
@@ -366,11 +371,14 @@ Create `.env.local`:
 
 | Variable | Used today? | Purpose |
 |---|---|---|
-| `DATABASE_URL` | yes | Neon pooled connection string (app and scripts) |
-| `DATABASE_URL_UNPOOLED` | optional | Direct connection for migrations. Falls back to `DATABASE_URL` |
+| `DATABASE_URL` | yes | The app's connection: the least-privilege `precedent_app` role, pooled |
+| `DATABASE_URL_OWNER` | yes | The owner's connection, used only by the seed and the demo reset |
+| `DATABASE_URL_UNPOOLED` | yes | The owner's direct connection, for migrations |
+| `APP_ROLE_PASSWORD` | for setup | Password `scripts/setup-app-role.mts` gives the app role |
+| `DATABASE_URL_TEST`, `DATABASE_URL_TEST_UNPOOLED`, `DATABASE_URL_TEST_APP`, `APP_ROLE_PASSWORD_TEST` | for tests | The Neon test branch (owner, owner direct, app role) |
 | `SESSION_SECRET` | yes, required | Signs the persona cookie (`openssl rand -hex 32`) |
 | `MAX_CONTENT_CHARS` | yes | Pasted content cap (default 8000) |
-| `DEMO_RESET_TOKEN` | not yet (M6) | Owner-only demo reset route |
+| `DEMO_RESET_TOKEN` | yes | Bearer token for `POST /api/demo/reset` |
 | `GEMINI_API_KEY` | yes (for the AI pass) | Google AI Studio key, free tier, no billing linked. Without it the AI pass is skipped |
 | `GEMINI_MODEL` | optional | Default `gemini-3.5-flash-lite` |
 | `LLM_ENABLED`, `LLM_TIMEOUT_MS`, `LLM_MIN_CONFIDENCE` | optional | Kill switch (default on), timeout (10000 ms), confidence threshold (0.6) |
@@ -379,12 +387,15 @@ Create `.env.local`:
 
 ```bash
 npm install
-npm run db:migrate   # drizzle-kit migrate (includes the audit trigger)
-npm run seed         # creates the five demo personas (idempotent); full demo seed is M6
+npm run db:migrate                     # as the owner: tables, audit triggers, hash chain
+npx tsx scripts/setup-app-role.mts     # the least-privilege role the app connects as (re-run after new tables)
+npm run seed -- --production           # WIPES the database and loads the demo (or --test for the test branch)
 npm run dev
 ```
 
-**npm scripts:** `dev`, `build`, `start`, `start:test` (the built app against the test branch), `lint`, `typecheck` (`next typegen && tsc --noEmit`), `test` (vitest), `db:generate`, `db:migrate`, `seed`.
+**npm scripts:** `dev`, `build`, `start`, `start:test` (the built app against the test branch), `lint`, `typecheck` (`next typegen && tsc --noEmit`), `test` (vitest), `db:generate`, `db:migrate`, `seed` (needs `--test` or `--production`).
+
+**Reset the live demo:** `curl -X POST -H "Authorization: Bearer $DEMO_RESET_TOKEN" https://<host>/api/demo/reset`.
 
 **End-to-end scripts.** They drive the real HTML forms and server actions without JavaScript and **write test assets and precedents into the server's database**, so run them against a test database, never production. With a Neon test branch in `DATABASE_URL_TEST` (and `DATABASE_URL_TEST_UNPOOLED`) in `.env.local`, `npm run start:test` starts the built app against it:
 
@@ -392,6 +403,7 @@ npm run dev
 npm run build
 # AI off: the workflow suites make no model calls, and approval isn't held for an AI pass no browser started
 LLM_ENABLED=false PORT=3100 npm run start:test
+BASE_URL=http://localhost:3100 node scripts/e2e-m6.mjs         # RESETS the test DB to the demo: reset auth, seeded queue, library, import, CSV
 BASE_URL=http://localhost:3100 node scripts/e2e.mjs            # submitter flow, access control
 BASE_URL=http://localhost:3100 node scripts/e2e-review.mjs     # full loop: request changes → v2 → approve → precedents → Fast lane → revoke
 BASE_URL=http://localhost:3100 node scripts/e2e-hardening.mjs  # bad ids, headers, error codes, concurrent decisions/submits, revoke races, stale pages, affiliates
@@ -405,7 +417,9 @@ BASE_URL=http://localhost:3101 node scripts/e2e-image.mjs      # upload, extract
 LLM_TIMEOUT_MS=1 PORT=3102 npm run start:test
 EXPECT_UNAVAILABLE=1 BASE_URL=http://localhost:3102 node scripts/e2e-ai.mjs
 
-npx tsx scripts/verify-audit-trigger.mts                       # UPDATE/DELETE on audit_events are rejected (rolled back)
+npx tsx scripts/verify-audit-trigger.mts                       # append-only, chain links, an owner's edit is detected (rolled back)
+npx tsx scripts/verify-audit-chain.mts                         # follows the whole chain and reports any broken link
+npx tsx scripts/verify-app-role.mts                            # the app role can't alter audit history or its triggers
 ```
 
 The scripts look personas up by name and use unique titles per run, so they can run repeatedly against the same database.

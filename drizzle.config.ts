@@ -8,6 +8,7 @@ export default defineConfig({
   out: "./drizzle",
   dialect: "postgresql",
   casing: "snake_case",
-  // Migrations use the direct (unpooled) connection, as Neon recommends for DDL.
-  dbCredentials: { url: (process.env.DATABASE_URL_UNPOOLED ?? process.env.DATABASE_URL)! },
+  // Migrations run as the table owner (the app's own role can't change the
+  // schema), over the direct connection Neon recommends for DDL.
+  dbCredentials: { url: (process.env.DATABASE_URL_UNPOOLED ?? process.env.DATABASE_URL_OWNER ?? process.env.DATABASE_URL)! },
 });

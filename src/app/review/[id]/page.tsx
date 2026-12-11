@@ -134,10 +134,17 @@ async function ReviewContent({ params, searchParams }: PageProps<"/review/[id]">
                             ·{" "}
                           </span>
                         ) : null}
-                        Approved {dateFmt.format(c.precedent!.approvedAt)} by {c.precedent!.approverName} in{" "}
-                        <Link href={`/review/${c.precedent!.sourceAssetId}`} className="text-teal-700 hover:underline">
-                          asset #{c.precedent!.sourceAssetId}
-                        </Link>
+                        Approved {dateFmt.format(c.precedent!.approvedAt)} by {c.precedent!.approverName}{" "}
+                        {c.precedent!.origin === "import" ? (
+                          <>(imported: {c.precedent!.importNote})</>
+                        ) : (
+                          <>
+                            in{" "}
+                            <Link href={`/review/${c.precedent!.sourceAssetId}`} className="text-teal-700 hover:underline">
+                              asset #{c.precedent!.sourceAssetId}
+                            </Link>
+                          </>
+                        )}
                       </p>
                       {c.match === "matched" && !c.precedent!.revokedAt && <RevokeForm precedentId={c.precedent!.id} assetId={asset.id} />}
                     </li>

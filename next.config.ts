@@ -4,6 +4,10 @@ const nextConfig: NextConfig = {
   cacheComponents: true,
   partialPrefetching: true,
   poweredByHeader: false,
+  // The demo reset reads the seed's banner image from disk at run time.
+  outputFileTracingIncludes: {
+    "/api/demo/reset": ["./scripts/fixtures/banner.png"],
+  },
   experimental: {
     // Room for one uploaded image (MAX_IMAGE_BYTES) plus the form fields. The
     // browser also checks the size before uploading (NewAssetForm).

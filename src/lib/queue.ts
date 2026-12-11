@@ -93,6 +93,8 @@ export async function getReviewDetail(assetId: number) {
           id: precedents.id,
           approvedAt: precedents.approvedAt,
           sourceAssetId: precedents.sourceAssetId,
+          origin: precedents.origin,
+          importNote: precedents.importNote,
           exampleText: precedents.exampleText,
           revokedAt: precedents.revokedAt,
         },
