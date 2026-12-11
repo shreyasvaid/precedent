@@ -56,8 +56,9 @@ Real authentication is out of scope. This section says what the build enforces a
 
 **Accepted risks in this build**
 - No real authentication.
-- **Shared demo state:** every visitor uses one database. Visitors can create assets, approve them, create precedents and revoke them, and those changes are visible to everyone until the owner resets the demo (`POST /api/demo/reset` with `DEMO_RESET_TOKEN`). The e2e scripts run against a separate test branch.
+- **Shared demo state:** every visitor uses one database. Visitors can create assets, approve them, create precedents and revoke them, and those changes are visible to everyone until the demo is reset: nightly by Vercel Schedules, or by the owner (`POST /api/demo/reset` with `DEMO_RESET_TOKEN`; the schedule sends `CRON_SECRET`; either is compared in constant time, and secrets shorter than 16 characters are never accepted). The scheduled job calls a public route rather than a private scheduled function because the owner needs the same route by hand; it's protected the same way either way. The e2e scripts run against a separate test branch.
 - AI calls are rate-limited and budgeted (see [AI design](design.md#ai-design-detail)), but creating assets is not: anyone can add assets to the shared demo database. There is no URL fetching, so there is no SSRF surface.
 - A cross-origin server-action POST is blocked by Next's Origin check, but answered with a 500 rather than a 403.
 
 ---
+- **Home-page tour links:** a tour step picks a persona and opens a page in one form post. The destination is checked against a per-role allow-list of same-site paths (`src/lib/tour.ts`, unit-tested with other sites, protocol-relative URLs and the other role's pages), so it can't be used as an open redirect.

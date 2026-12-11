@@ -18,6 +18,7 @@ import { assessVersions } from "@/lib/assessment";
 import { ActionError, effectiveAiStatus, latestCheckRun, latestVersion, lockAsset, recomputeAsset, saveCheck } from "@/lib/assets";
 import { channelGroupOf, contentHash, precedentEligibility } from "@/lib/claims";
 import { parseId } from "@/lib/ids";
+import { tourDestination } from "@/lib/tour";
 import { readUploadedImage } from "@/lib/image";
 import { extractText } from "@/lib/llm/extract";
 import { anchorFindings } from "@/lib/llm/anchor";
@@ -56,7 +57,7 @@ export async function choosePersona(formData: FormData) {
     path: "/",
     maxAge: 60 * 60 * 24 * 7,
   });
-  redirect(user.role === "reviewer" ? "/queue" : "/assets");
+  redirect(tourDestination(formData.get("next"), user.role) ?? (user.role === "reviewer" ? "/queue" : "/assets"));
 }
 
 // ---------------------------------------------------------------- submitter actions

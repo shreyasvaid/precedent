@@ -1,6 +1,7 @@
 // Resets the live demo: wipes the database and loads the demo seed. For the
-// project owner only: requires DEMO_RESET_TOKEN as a bearer token (compared in
-// constant time). Uses the owner connection, because TRUNCATE needs the table
+// project owner and the nightly schedule only: requires DEMO_RESET_TOKEN (the
+// owner) or CRON_SECRET (sent by Vercel Schedules, see vercel.json) as a bearer
+// token, compared in constant time. Uses the owner connection, because TRUNCATE needs the table
 // owner; the app's everyday connection can't do this.
 //   curl -X POST -H "Authorization: Bearer $DEMO_RESET_TOKEN" https://<host>/api/demo/reset
 import { timingSafeEqual } from "node:crypto";
@@ -9,12 +10,16 @@ import { seedDemo } from "@/db/demo-seed";
 
 export const maxDuration = 60;
 
-function tokenMatches(given: string | null): boolean {
-  const expected = process.env.DEMO_RESET_TOKEN;
-  if (!expected || !given) return false;
+function matches(given: string, expected: string | undefined): boolean {
+  if (!expected || expected.length < 16) return false;
   const a = Buffer.from(given);
   const b = Buffer.from(expected);
   return a.length === b.length && timingSafeEqual(a, b);
+}
+
+function tokenMatches(given: string | null): boolean {
+  if (!given) return false;
+  return matches(given, process.env.DEMO_RESET_TOKEN) || matches(given, process.env.CRON_SECRET);
 }
 
 export async function POST(request: Request) {

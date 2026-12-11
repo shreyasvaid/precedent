@@ -11,9 +11,10 @@ async function get(path, c = cookie) {
   return { status: r.status, location: r.headers.get("location"), html: await r.text() };
 }
 
-// Collect hidden fields of the Nth form that contains `marker`.
+// Collect hidden fields of the first form that contains `marker`. Home-page tour
+// forms (they carry a `next` page) are skipped: the plain persona buttons are wanted.
 function formFields(html, marker) {
-  const forms = [...html.matchAll(/<form[\s\S]*?<\/form>/g)].map((m) => m[0]);
+  const forms = [...html.matchAll(/<form[\s\S]*?<\/form>/g)].map((m) => m[0]).filter((f) => !f.includes('name="next"'));
   const form = forms.find((f) => f.includes(marker));
   if (!form) throw new Error("form not found: " + marker);
   const fields = {};

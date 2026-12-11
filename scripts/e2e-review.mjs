@@ -49,7 +49,7 @@ async function post(path, fields, cookie) {
 
 async function login(name) {
   const home = await get("/", "");
-  const form = forms(home.html).find((f) => f.includes(name));
+  const form = forms(home.html).find((f) => f.includes(name) && !f.includes('name="next"'));
   const userId = form.match(/name="userId" value="(\d+)"/)[1];
   const r = await post("/", formFields(form, name), "");
   return { cookie: r.set.split(";")[0], userId };

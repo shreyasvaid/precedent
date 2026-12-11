@@ -1,0 +1,10 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "schedules": {
+    "nightly-demo-reset": {
+      "schedule": "0 10 * * *",
+      "path": "/api/demo/reset",
+      "requestMethod": "POST"
+    }
+  }
+}
