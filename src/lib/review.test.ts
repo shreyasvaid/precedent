@@ -57,3 +57,19 @@ describe("reviewErrorMessage", () => {
     expect(reviewErrorMessage("__proto__")).toBeNull();
   });
 });
+
+describe("resolved since the previous version", async () => {
+  const { resolvedSincePrevious } = await import("./review");
+  it("marks a requested fix resolved only when that rule no longer fires on that text", () => {
+    const requested = [
+      { id: 1, ruleId: "PROHIBITED_GUARANTEE", quote: "Guaranteed approval", explanation: "x" },
+      { id: 2, ruleId: "CANSPAM_EMAIL", quote: null, explanation: "y" },
+      { id: 3, ruleId: "REGZ_RATE_AS_APR", quote: "9.99%", explanation: "z" },
+    ];
+    const current = [
+      { ruleId: "CANSPAM_EMAIL", quote: null },
+      { ruleId: "REGZ_RATE_AS_APR", quote: "10.99%" },
+    ];
+    expect(resolvedSincePrevious(requested, current).map((r) => r.resolved)).toEqual([true, false, true]);
+  });
+});

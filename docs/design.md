@@ -66,7 +66,7 @@
 | Table | Purpose |
 |---|---|
 | `users` | Personas: role, submitter type, job title, affiliate partners |
-| `assets` | One per creative: product, channel, affiliate partner, status, risk level, Fast lane, update badge, `submitted_at` |
+| `assets` | One per creative: product, channel, affiliate partner, status, risk level, Fast lane, update badge, `submitted_at`, optional `launch_date`, and the claim (`claimed_by`, `claimed_at`) |
 | `versions` | Immutable once submitted: text, `content_hash` (text plus image bytes), `sequence_hash` (its sentences in order), optional image bytes and type, text source (pasted, extracted, extracted then edited), `submitted_at` |
 | `claims` | Sentences of a version, with spans, hashes, match type and the precedent matched |
 | `findings` | Rule findings with span, explanation, fix and reviewer status / dismiss reason |
@@ -90,6 +90,7 @@
 - `versions.sequence_hash`: fingerprint of a version's sentences in order. Fast lane requires it to equal an approved version's.
 - `check_runs.prompt_version` stores the fixed-rule engine version (`fixed-rules-1`) when a check is saved, and the AI prompt version (`llm-1`) once the AI pass finishes.
 - `notifications`: added to replace the email part of the old process (see the table above).
+- `assets.launch_date`, `assets.claimed_by`, `assets.claimed_at`: review deadlines and claims (who's working on what).
 - `versions.image_text`: the text read from an uploaded image, kept so every re-check can compare against it without another model call.
 
 ### Metrics

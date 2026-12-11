@@ -22,6 +22,8 @@ export const REVIEW_ERRORS = {
   "not-reviewable": "That finding isn't on a version currently in review.",
   "ai-running": "The AI review hasn't finished yet. Wait a few seconds, or retry it if it's stuck.",
   "other-note": "Add a short note when the dismiss reason is \"Other\".",
+  "claimed-by-other": "Another reviewer is working on this item. Take it over first if you need to decide it.",
+  "not-claimable": "Only items waiting in the queue can be claimed.",
   "matches-changed":
     "The sentences matched to earlier approvals changed while you were reviewing (a precedent was revoked or added). Review the page again before deciding.",
 } as const;
@@ -81,3 +83,19 @@ export function unchangedSince(current: { exactHash: string }[], previous: { exa
   const before = new Set(previous.map((c) => c.exactHash));
   return new Set(current.filter((c) => before.has(c.exactHash)).map((c) => c.exactHash));
 }
+
+// On a resubmission: which findings the reviewer accepted last round still
+// fire on the new version. A finding counts as still present if the same rule
+// fires on the same quoted text (or, for whole-asset findings, the same rule
+// fires anywhere); otherwise the submitter fixed it.
+type Requested = { id: number; ruleId: string; quote: string | null; explanation: string };
+export function resolvedSincePrevious<T extends Requested>(
+  requested: T[],
+  current: { ruleId: string; quote: string | null }[],
+): (T & { resolved: boolean })[] {
+  return requested.map((r) => ({
+    ...r,
+    resolved: !current.some((c) => c.ruleId === r.ruleId && (r.quote === null || c.quote === r.quote)),
+  }));
+}
+

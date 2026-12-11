@@ -7,6 +7,7 @@ import { sequenceHash } from "@/lib/claims";
 import type { PreflightResult } from "@/lib/preflight";
 import { llmEnabled } from "@/lib/llm";
 import { ENGINE_VERSION } from "@/rules";
+import { resolvedSincePrevious } from "@/lib/review";
 
 // Lock the asset row for the rest of the transaction. Every state change goes
 // through this, so concurrent requests (double clicks, two reviewers) run one
@@ -164,7 +165,8 @@ export async function getAssetDetail(assetId: number) {
   // After "request changes", the accepted findings from that round stay visible
   // to the submitter as a checklist, even once they start editing a new version.
   const lastRequest = decisionRows.find((d) => d.decision.decision === "changes_requested");
-  const checklist =
+  // Each item is marked resolved once the current version no longer triggers it.
+  const requested =
     lastRequest && lastRequest.decision.versionId !== current.id
       ? await db
           .select()
@@ -172,6 +174,7 @@ export async function getAssetDetail(assetId: number) {
           .where(and(eq(findings.versionId, lastRequest.decision.versionId), eq(findings.reviewerStatus, "accepted")))
           .orderBy(asc(findings.id))
       : [];
+  const checklist = resolvedSincePrevious(requested, findingRows);
   return { asset, versions: allVersions, current, claims: shownClaims, findings: findingRows, decisions: decisionRows, submitter, checklist, assessment, aiRun };
 }
 

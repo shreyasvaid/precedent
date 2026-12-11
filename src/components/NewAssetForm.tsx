@@ -49,6 +49,13 @@ export function NewAssetForm({ partners, maxChars, maxImageBytes }: { partners: 
           <FieldError message={errors.channel} />
         </div>
       </div>
+      <div>
+        <label className="text-sm font-medium text-slate-800" htmlFor="launchDate">
+          Launch date <span className="font-normal text-slate-500">(optional: compliance prioritizes by it)</span>
+        </label>
+        <input id="launchDate" name="launchDate" type="date" className={input} defaultValue={v.launchDate} />
+        <FieldError message={errors.launchDate} />
+      </div>
       {partners && (
         <div>
           <label className="text-sm font-medium text-slate-800" htmlFor="affiliatePartner">Affiliate partner</label>

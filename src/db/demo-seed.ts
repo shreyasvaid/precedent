@@ -49,6 +49,10 @@ type AssetSpec = {
   by: Persona;
   partner?: string;
   createdHoursAgo: number;
+  // Days from today to the planned launch (shows the review deadline in the queue).
+  launchInDays?: number;
+  // A reviewer already working on it.
+  claim?: { by: Persona; minutesAgo: number };
   versions: VersionSpec[];
 };
 
@@ -278,6 +282,7 @@ function demoAssets(banner: Buffer): AssetSpec[] {
       by: "Priya Nair",
       partner: "RateCompare Hub",
       createdHoursAgo: 20,
+      claim: { by: "Sam Okafor", minutesAgo: 25 },
       versions: [
         {
           text: lines([
@@ -306,6 +311,7 @@ function demoAssets(banner: Buffer): AssetSpec[] {
       channel: "social",
       by: "Maya Chen",
       createdHoursAgo: 10,
+      launchInDays: 1,
       versions: [{ text: lines(CARD_POST(15)), submittedHoursAgo: 9 }],
     },
     {
@@ -334,6 +340,7 @@ function demoAssets(banner: Buffer): AssetSpec[] {
       channel: "display",
       by: "Diego Alvarez",
       createdHoursAgo: 7,
+      launchInDays: 4,
       versions: [
         {
           text: "ClearPath Personal Loans\nPayments as low as $199/mo!\nGuaranteed approval. Apply in minutes.\nclearpath.example",
@@ -579,6 +586,10 @@ async function seedInto(db: Tx): Promise<{ assets: number; precedents: number; a
         status,
         submittedAt: lastSubmittedAt,
         hasUpdateForSubmitter: status === "changes_requested" || (status === "approved" && spec.versions.length > 1),
+        launchDate: spec.launchInDays === undefined ? null : new Date(Date.now() + spec.launchInDays * 24 * H).toISOString().slice(0, 10),
+        ...(spec.claim && status === "in_review"
+          ? { claimedBy: userId(spec.claim.by), claimedAt: new Date(Date.now() - spec.claim.minutesAgo * 60_000) }
+          : {}),
         updatedAt: hoursAgo(last.decision?.hoursAgo ?? last.submittedHoursAgo ?? spec.createdHoursAgo),
       })
       .where(eq(assets.id, asset.id));

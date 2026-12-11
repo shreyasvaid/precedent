@@ -9,7 +9,7 @@ import { AiStatus } from "@/components/AiStatus";
 import { CheckedFor, FindingsList } from "@/components/FindingsList";
 import { orderFindings } from "@/components/findings";
 import { RecheckForm } from "@/components/RecheckForm";
-import { AssetMeta, button, CreativeImage, StatusBadge, timeAgo } from "@/components/ui";
+import { AssetMeta, button, CreativeImage, cx, StatusBadge, timeAgo } from "@/components/ui";
 import { getDb } from "@/db/client";
 import { assets } from "@/db/schema";
 import { effectiveAiStatus, getAssetDetail } from "@/lib/assets";
@@ -79,8 +79,9 @@ async function AssetContent({ params }: PageProps<"/assets/[id]">) {
           {detail.checklist.length > 0 && (
             <ul className="mt-2 space-y-1">
               {detail.checklist.map((f) => (
-                <li key={f.id} className="flex gap-2 text-amber-900">
-                  <span aria-hidden>☐</span>
+                <li key={f.id} className={cx("flex gap-2", f.resolved ? "text-emerald-800" : "text-amber-900")}>
+                  <span aria-hidden>{f.resolved ? "☑" : "☐"}</span>
+                  <span className="sr-only">{f.resolved ? "Fixed in your edit: " : "To fix: "}</span>
                   <span>
                     {f.quote ? <>&ldquo;{f.quote}&rdquo;: </> : null}
                     {f.explanation}

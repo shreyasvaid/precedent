@@ -19,6 +19,7 @@ import { ActionError, effectiveAiStatus, latestCheckRun, latestVersion, lockAsse
 import { channelGroupOf, contentHash, precedentEligibility } from "@/lib/claims";
 import { parseId } from "@/lib/ids";
 import { tourDestination } from "@/lib/tour";
+import { parseLaunchDate } from "@/lib/sla";
 import { readUploadedImage } from "@/lib/image";
 import { extractText } from "@/lib/llm/extract";
 import { anchorFindings } from "@/lib/llm/anchor";
@@ -59,6 +60,7 @@ export async function choosePersona(formData: FormData) {
   });
   redirect(tourDestination(formData.get("next"), user.role) ?? (user.role === "reviewer" ? "/queue" : "/assets"));
 }
+
 
 // ---------------------------------------------------------------- submitter actions
 
@@ -123,10 +125,12 @@ export async function createAndCheck(_prev: FormState, formData: FormData): Prom
   if (!user || user.role !== "submitter") return { error: "Pick a submitter persona first." };
 
   const fields = Object.fromEntries([...formData.entries()].filter(([, v]) => typeof v === "string")) as Record<string, string>;
-  const values = { title: fields.title ?? "", product: fields.product ?? "", channel: fields.channel ?? "", affiliatePartner: fields.affiliatePartner ?? "", content: fields.content ?? "" };
+  const values = { title: fields.title ?? "", product: fields.product ?? "", channel: fields.channel ?? "", affiliatePartner: fields.affiliatePartner ?? "", launchDate: fields.launchDate ?? "", content: fields.content ?? "" };
   const parsed = newAssetSchema.safeParse(fields);
   if (!parsed.success) return { fieldErrors: fieldErrors(parsed.error), values };
   const input = parsed.data;
+  const launch = parseLaunchDate(fields.launchDate);
+  if (!launch.ok) return { fieldErrors: { launchDate: "Pick a launch date from today to a year out, or leave it empty." }, values };
 
   // Submitter type comes from the user record, never from the form.
   const submitterType = user.submitterType ?? "in_house";
@@ -175,7 +179,7 @@ export async function createAndCheck(_prev: FormState, formData: FormData): Prom
   const assetId = await getDb().transaction(async (tx) => {
     const [asset] = await tx
       .insert(assets)
-      .values({ title: input.title, product: input.product, channel: input.channel, submitterId: user.id, affiliatePartner })
+      .values({ title: input.title, product: input.product, channel: input.channel, submitterId: user.id, affiliatePartner, launchDate: launch.value })
       .returning({ id: assets.id });
     const [version] = await tx
       .insert(versions)
@@ -403,6 +407,8 @@ export async function decide(formData: FormData) {
     await getDb().transaction(async (tx) => {
       const asset = await lockAsset(tx, assetId);
       if (!asset) throw new ActionError("not-in-review");
+      // Claims keep two reviewers off the same item; taking one over is explicit.
+      if (asset.claimedBy && asset.claimedBy !== reviewer.id) throw new ActionError("claimed-by-other");
       const version = await latestVersion(tx, asset.id);
       if (!version || version.id !== versionId) throw new ActionError("stale-version");
       const versionFindings = await tx.select().from(findings).where(eq(findings.versionId, version.id));
@@ -464,7 +470,10 @@ export async function decide(formData: FormData) {
           note: note || null,
         })
         .returning({ id: decisions.id });
-      await tx.update(assets).set({ status: decision.data, hasUpdateForSubmitter: true, updatedAt: now }).where(eq(assets.id, asset.id));
+      await tx
+        .update(assets)
+        .set({ status: decision.data, hasUpdateForSubmitter: true, claimedBy: null, claimedAt: null, updatedAt: now })
+        .where(eq(assets.id, asset.id));
 
       let stored = 0;
       const unique = [...new Map(toStore.map((c) => [c.exactHash, c])).values()];
@@ -770,3 +779,106 @@ export async function importApprovedCopy(_prev: ImportState, formData: FormData)
   revalidatePath("/precedents");
   return result;
 }
+
+// Claim an item so other reviewers know it's taken (or take it over, logged).
+export async function claimAsset(formData: FormData) {
+  const reviewer = await requireReviewer();
+  const assetId = parseId(formData.get("assetId"));
+  const release = formData.get("release") === "1";
+  if (!assetId) redirect("/queue");
+  try {
+    await getDb().transaction(async (tx) => {
+      const asset = await lockAsset(tx, assetId);
+      if (!asset || asset.status !== "in_review") throw new ActionError("not-claimable");
+      if (release) {
+        if (asset.claimedBy !== reviewer.id) return;
+        await tx.update(assets).set({ claimedBy: null, claimedAt: null }).where(eq(assets.id, asset.id));
+        await logAudit(tx, { assetId: asset.id, actorId: reviewer.id, type: "claim_released" });
+        return;
+      }
+      if (asset.claimedBy === reviewer.id) return;
+      await tx.update(assets).set({ claimedBy: reviewer.id, claimedAt: new Date() }).where(eq(assets.id, asset.id));
+      await logAudit(tx, {
+        assetId: asset.id,
+        actorId: reviewer.id,
+        type: asset.claimedBy ? "claim_taken_over" : "claimed",
+        payload: asset.claimedBy ? { from: asset.claimedBy } : {},
+      });
+    });
+  } catch (err) {
+    if (err instanceof ActionError) redirect(`/review/${assetId}?error=${err.code}`);
+    throw err;
+  }
+  redirect(formData.get("from") === "queue" ? "/queue" : `/review/${assetId}`);
+}
+
+// Approve several Fast lane items at once. Each item is decided in its own
+// transaction and must pass the same gates as a single approval, re-checked
+// now: still Fast lane (an exact resend of an approved version, no findings),
+// not the reviewer's own work, AI review finished, not claimed by someone else.
+// Fast lane copy is already approved, so no new precedents are stored.
+export async function approveFastLane(formData: FormData) {
+  const reviewer = await requireReviewer();
+  const ids = [...new Set(formData.getAll("assetId").map((v) => parseId(v)).filter((v): v is number => v !== null))]
+    .sort((a, b) => a - b)
+    .slice(0, 50);
+  let approved = 0;
+  let skipped = 0;
+  for (const assetId of ids) {
+    try {
+      await getDb().transaction(async (tx) => {
+        const asset = await lockAsset(tx, assetId);
+        if (!asset || (asset.claimedBy && asset.claimedBy !== reviewer.id)) throw new ActionError("claimed-by-other");
+        const version = await latestVersion(tx, asset.id);
+        if (!version) throw new ActionError("not-submitted");
+        const versionFindings = await tx.select().from(findings).where(eq(findings.versionId, version.id));
+        const assessment = (await assessVersions(tx, [version.id])).get(version.id);
+        if (!assessment?.fastLane) throw new ActionError("matches-changed");
+        const blockers = approvalBlockers({
+          reviewerId: reviewer.id,
+          submitterId: asset.submitterId,
+          status: asset.status,
+          versionSubmitted: Boolean(version.submittedAt),
+          findings: versionFindings,
+          aiStatus: effectiveAiStatus(await latestCheckRun(tx, version.id)),
+        });
+        if (blockers.length) throw new ActionError(blockers[0].code);
+        const note = "Approved from the Fast lane: an exact resend of an approved version.";
+        await tx.insert(decisions).values({
+          assetId: asset.id,
+          versionId: version.id,
+          contentHash: version.contentHash,
+          reviewerId: reviewer.id,
+          decision: "approved",
+          note,
+        });
+        await tx
+          .update(assets)
+          .set({ status: "approved", hasUpdateForSubmitter: true, claimedBy: null, claimedAt: null, updatedAt: new Date() })
+          .where(eq(assets.id, asset.id));
+        await recomputeAsset(tx, asset.id);
+        await notifyDecision(tx, {
+          asset,
+          versionNo: version.versionNo,
+          reviewerName: reviewer.name,
+          decision: "approved",
+          note,
+          findings: [],
+          precedentsCreated: 0,
+        });
+        await logAudit(tx, {
+          assetId: asset.id,
+          actorId: reviewer.id,
+          type: "approved",
+          payload: { versionNo: version.versionNo, contentHash: version.contentHash, note, precedentsCreated: 0, batch: true },
+        });
+      });
+      approved++;
+    } catch (err) {
+      if (!(err instanceof ActionError)) throw err;
+      skipped++;
+    }
+  }
+  redirect(`/queue?batchApproved=${approved}&batchSkipped=${skipped}`);
+}
+

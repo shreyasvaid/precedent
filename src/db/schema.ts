@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import {
   boolean,
+  date,
   customType,
   index,
   integer,
@@ -61,6 +62,11 @@ export const assets = pgTable(
     hasUpdateForSubmitter: boolean().notNull().default(false),
     // When it entered the review queue (latest submission); drives queue age.
     submittedAt: timestamp({ withTimezone: true }),
+    // Optional go-live date from the submitter; pulls the review deadline in.
+    launchDate: date({ mode: "string" }),
+    // The reviewer working on it, so two analysts don't review the same item.
+    claimedBy: integer().references(() => users.id),
+    claimedAt: timestamp({ withTimezone: true }),
     createdAt: createdAt(),
     updatedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
   },

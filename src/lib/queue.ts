@@ -1,20 +1,23 @@
 // Reviewer-side reads: the queue, the review page and the queue-header metrics.
-import { asc, desc, eq, gte, inArray, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { getDb } from "@/db/client";
 import { assets, claims, decisions, findings, precedents, reviewOpens, users, versions } from "@/db/schema";
 import { assessVersions } from "@/lib/assessment";
 import { latestCheckRun, latestVersionsByAsset } from "@/lib/assets";
-import { unchangedSince } from "@/lib/review";
+import { resolvedSincePrevious, unchangedSince } from "@/lib/review";
+import { dueAt } from "@/lib/sla";
 
 const RISK_ORDER = { high: 0, medium: 1, low: 2 } as const;
 
 export async function listQueue() {
   const db = getDb();
+  const claimer = alias(users, "claimer");
   const rows = await db
-    .select({ asset: assets, submitterName: users.name })
+    .select({ asset: assets, submitterName: users.name, claimedByName: claimer.name })
     .from(assets)
     .innerJoin(users, eq(users.id, assets.submitterId))
+    .leftJoin(claimer, eq(claimer.id, assets.claimedBy))
     .where(eq(assets.status, "in_review"));
   if (rows.length === 0) return [];
 
@@ -29,7 +32,7 @@ export async function listQueue() {
   ]);
 
   return rows
-    .map(({ asset, submitterName }) => {
+    .map(({ asset, submitterName, claimedByName }) => {
       const v = latest.get(asset.id)!;
       const assessment = assessments.get(v.id)!;
       const open = findingRows.filter((f) => f.versionId === v.id && f.status === "open");
@@ -39,6 +42,8 @@ export async function listQueue() {
         riskLevel: assessment.riskLevel,
         fastLane: assessment.fastLane,
         submitterName,
+        claimedByName,
+        dueAt: dueAt(asset.submittedAt ?? asset.createdAt, asset.launchDate),
         versionNo: v.versionNo,
         totalSentences: assessment.total,
         needReview: assessment.needReview,
@@ -48,17 +53,20 @@ export async function listQueue() {
     })
     .sort(
       (a, b) =>
-        RISK_ORDER[a.riskLevel] - RISK_ORDER[b.riskLevel] ||
-        (a.submittedAt?.getTime() ?? 0) - (b.submittedAt?.getTime() ?? 0),
+        // Riskiest first; within a risk level, the soonest deadline (which is
+        // also the oldest item, unless a launch date pulled one in).
+        RISK_ORDER[a.riskLevel] - RISK_ORDER[b.riskLevel] || a.dueAt.getTime() - b.dueAt.getTime(),
     );
 }
 
 export async function getReviewDetail(assetId: number) {
   const db = getDb();
+  const holder = alias(users, "holder");
   const [row] = await db
-    .select({ asset: assets, submitter: users })
+    .select({ asset: assets, submitter: users, claimedByName: holder.name })
     .from(assets)
     .innerJoin(users, eq(users.id, assets.submitterId))
+    .leftJoin(holder, eq(holder.id, assets.claimedBy))
     .where(eq(assets.id, assetId));
   if (!row) return null;
   // Every column except the image bytes, which are served separately.
@@ -85,7 +93,7 @@ export async function getReviewDetail(assetId: number) {
   const previous = submitted.at(-2) ?? null;
 
   const approver = alias(users, "approver");
-  const [claimRows, findingRows, decisionRows, previousClaims, assessments] = await Promise.all([
+  const [claimRows, findingRows, decisionRows, previousClaims, assessments, previousAccepted] = await Promise.all([
     db
       .select({
         claim: claims,
@@ -114,6 +122,14 @@ export async function getReviewDetail(assetId: number) {
       .orderBy(desc(decisions.createdAt)),
     previous ? db.select({ exactHash: claims.exactHash }).from(claims).where(eq(claims.versionId, previous.id)) : Promise.resolve([]),
     assessVersions(db, [current.id]),
+    // What the reviewer asked to be fixed last round.
+    previous
+      ? db
+          .select({ id: findings.id, ruleId: findings.ruleId, quote: findings.quote, explanation: findings.explanation })
+          .from(findings)
+          .where(and(eq(findings.versionId, previous.id), eq(findings.reviewerStatus, "accepted")))
+          .orderBy(asc(findings.id))
+      : Promise.resolve([]),
   ]);
   const assessment = assessments.get(current.id)!;
   const aiRun = await latestCheckRun(db, current.id);
@@ -123,6 +139,8 @@ export async function getReviewDetail(assetId: number) {
     ...row,
     current,
     previous,
+    dueAt: dueAt(row.asset.submittedAt ?? row.asset.createdAt, row.asset.launchDate),
+    requestedFixes: resolvedSincePrevious(previousAccepted, findingRows),
     assessment,
     aiRun,
     claims: claimRows.map((r) => {

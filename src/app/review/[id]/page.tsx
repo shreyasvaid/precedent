@@ -3,7 +3,8 @@ import { Suspense } from "react";
 import { PageSkeleton } from "@/components/PageSkeleton";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { decide } from "@/app/actions";
+import { claimAsset, decide } from "@/app/actions";
+import { slaState } from "@/lib/sla";
 import { AssetText, MatchLegend } from "@/components/AssetText";
 import { AiStatus } from "@/components/AiStatus";
 import { effectiveAiStatus } from "@/lib/assets";
@@ -107,6 +108,60 @@ async function ReviewContent({ params, searchParams }: PageProps<"/review/[id]">
         <p role="alert" className="mt-3 rounded-md bg-red-50 p-2 text-sm text-red-800">
           {error}
         </p>
+      )}
+
+      {inReview && (
+        <div className="mt-3 flex flex-wrap items-center gap-3 rounded-md border border-slate-200 bg-white px-3 py-2 text-sm">
+          {(() => {
+            const sla = slaState(detail.dueAt);
+            return (
+              <span className={cx("font-medium", sla.tone === "overdue" ? "text-red-700" : sla.tone === "soon" ? "text-amber-800" : "text-slate-700")}>
+                {sla.label}
+                {asset.launchDate && <span className="font-normal text-slate-500"> · launches {asset.launchDate}</span>}
+              </span>
+            );
+          })()}
+          <span className="text-slate-300" aria-hidden>|</span>
+          {asset.claimedBy === reviewer.id ? (
+            <form action={claimAsset} className="flex items-center gap-2">
+              <span className="text-violet-800">You&apos;re reviewing this; other reviewers see it as taken.</span>
+              <input type="hidden" name="assetId" value={asset.id} />
+              <input type="hidden" name="release" value="1" />
+              <button className="text-xs text-slate-600 underline hover:text-slate-900">Release</button>
+            </form>
+          ) : asset.claimedBy ? (
+            <form action={claimAsset} className="flex items-center gap-2">
+              <span className="text-violet-800">{detail.claimedByName} is reviewing this {timeAgo(asset.claimedAt)}.</span>
+              <input type="hidden" name="assetId" value={asset.id} />
+              <button className={button.secondary}>Take over</button>
+            </form>
+          ) : (
+            <form action={claimAsset} className="flex items-center gap-2">
+              <span className="text-slate-600">Nobody is reviewing this yet.</span>
+              <input type="hidden" name="assetId" value={asset.id} />
+              <button className={button.secondary}>Claim</button>
+            </form>
+          )}
+        </div>
+      )}
+
+      {inReview && previous && detail.requestedFixes.length > 0 && (
+        <div className="mt-3 rounded-md border border-slate-200 bg-white px-3 py-2 text-sm">
+          <h2 className="font-medium text-slate-900">
+            Fixes you asked for in v{previous.versionNo}: {detail.requestedFixes.filter((f) => f.resolved).length} of{" "}
+            {detail.requestedFixes.length} resolved in v{current.versionNo}
+          </h2>
+          <ul className="mt-1 space-y-0.5">
+            {detail.requestedFixes.map((f) => (
+              <li key={f.id} className={f.resolved ? "text-emerald-800" : "text-red-800"}>
+                <span aria-hidden>{f.resolved ? "✓ " : "✗ "}</span>
+                <span className="sr-only">{f.resolved ? "Resolved: " : "Still present: "}</span>
+                {f.quote ? <>&ldquo;{f.quote}&rdquo;: </> : null}
+                {f.explanation}
+              </li>
+            ))}
+          </ul>
+        </div>
       )}
 
       <div className="mt-5 grid gap-6 lg:grid-cols-[1fr_400px]">

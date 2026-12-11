@@ -2,7 +2,9 @@ import type { Metadata } from "next";
 import { Suspense } from "react";
 import { PageSkeleton } from "@/components/PageSkeleton";
 import Link from "next/link";
-import { AssetMeta, cx, RiskLabel, timeAgo } from "@/components/ui";
+import { AssetMeta, button, cx, RiskLabel, timeAgo } from "@/components/ui";
+import { approveFastLane } from "@/app/actions";
+import { slaState } from "@/lib/sla";
 import { desc, eq } from "drizzle-orm";
 import { getDb } from "@/db/client";
 import { assets, auditEvents } from "@/db/schema";
@@ -15,7 +17,7 @@ function pct(value: number | null) {
 }
 
 async function QueueContent({ searchParams }: PageProps<"/queue">) {
-  await requireUser("reviewer");
+  const me = await requireUser("reviewer");
   const [items, metrics, params, seededRows] = await Promise.all([
     listQueue(),
     queueMetrics(),
@@ -29,6 +31,15 @@ async function QueueContent({ searchParams }: PageProps<"/queue">) {
   // Name the asset (by its title) rather than an id, and only for a real asset.
   const [decided] = decidedId ? await getDb().select({ id: assets.id, title: assets.title }).from(assets).where(eq(assets.id, decidedId)) : [];
 
+  const count = (v: unknown) => {
+    const n = typeof v === "string" && /^\d{1,3}$/.test(v) ? Number(v) : null;
+    return n;
+  };
+  const batch = { approved: count(params.batchApproved), skipped: count(params.batchSkipped) };
+  // Fast lane items this reviewer can approve in one go: not their own work and
+  // not claimed by someone else. The server re-checks all of it.
+  const fastLane = items.filter((a) => a.fastLane && a.submitterId !== me.id && (!a.claimedBy || a.claimedBy === me.id));
+  const now = new Date();
   const stats = [
     {
       label: "Sentences not needing close review",
@@ -54,6 +65,12 @@ async function QueueContent({ searchParams }: PageProps<"/queue">) {
         </p>
       )}
 
+      {batch.approved !== null && (
+        <p className="mt-3 rounded-md bg-emerald-50 p-2 text-sm text-emerald-900" role="status">
+          Approved {batch.approved} Fast lane item{batch.approved === 1 ? "" : "s"}.
+          {batch.skipped ? ` ${batch.skipped} skipped: no longer Fast lane, claimed by someone else, or still being checked.` : ""}
+        </p>
+      )}
       {seeded && (
         <p className="mt-2 text-xs text-slate-600">
           Includes demo data: fictional assets with backdated history, loaded {timeAgo(seeded)}.
@@ -69,6 +86,31 @@ async function QueueContent({ searchParams }: PageProps<"/queue">) {
         ))}
       </div>
 
+      {fastLane.length > 0 && (
+        <form action={approveFastLane} className="mt-6 rounded-md border border-teal-200 bg-teal-50/60 p-3">
+          <h2 className="text-sm font-semibold text-teal-900">
+            Fast lane: {fastLane.length} exact resend{fastLane.length === 1 ? "" : "s"} of approved ads
+          </h2>
+          <p className="mt-0.5 text-xs text-teal-900/80">
+            Same sentences in the same order as a version a reviewer already approved, with no findings. Each one is
+            re-checked when you approve.
+          </p>
+          <ul className="mt-2 space-y-1 text-sm">
+            {fastLane.map((a) => (
+              <li key={a.id}>
+                <label className="flex items-center gap-2">
+                  <input type="checkbox" name="assetId" value={a.id} defaultChecked />
+                  <span>{a.title}</span>
+                  <Link href={`/review/${a.id}`} className="text-xs text-teal-700 hover:underline">
+                    open
+                  </Link>
+                </label>
+              </li>
+            ))}
+          </ul>
+          <button className={cx(button.primary, "mt-2")}>Approve selected</button>
+        </form>
+      )}
       {items.length === 0 ? (
         <p className="mt-6 text-sm text-slate-600">Nothing waiting for review.</p>
       ) : (
@@ -79,7 +121,7 @@ async function QueueContent({ searchParams }: PageProps<"/queue">) {
               <th className="px-3 py-2 font-medium">Asset</th>
               <th className="px-3 py-2 font-medium">Needs review</th>
               <th className="px-3 py-2 font-medium">Open findings</th>
-              <th className="px-3 py-2 font-medium">Waiting</th>
+              <th className="px-3 py-2 font-medium">Due</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
@@ -104,6 +146,11 @@ async function QueueContent({ searchParams }: PageProps<"/queue">) {
                     <AssetMeta product={a.product} channel={a.channel} partner={a.affiliatePartner} />
                     <span className="text-xs text-slate-500"> · {a.submitterName}</span>
                   </div>
+                  {a.claimedByName && (
+                    <div className="mt-0.5 text-xs text-violet-800">
+                      {a.claimedBy === me.id ? "Claimed by you" : `${a.claimedByName} is reviewing`}
+                    </div>
+                  )}
                 </td>
                 <td className="px-3 py-2 align-top">
                   <div className="tabular-nums">
@@ -121,7 +168,26 @@ async function QueueContent({ searchParams }: PageProps<"/queue">) {
                   {a.openFindings}
                   {a.openBlockers > 0 && ` (${a.openBlockers} blocker${a.openBlockers > 1 ? "s" : ""})`}
                 </td>
-                <td className="px-3 py-2 align-top text-slate-500">{timeAgo(a.submittedAt)}</td>
+                <td className="px-3 py-2 align-top">
+                  {(() => {
+                    const sla = slaState(a.dueAt, now);
+                    return (
+                      <span
+                        className={cx(
+                          "rounded px-1.5 py-0.5 text-xs font-medium ring-1 ring-inset",
+                          sla.tone === "overdue" && "bg-red-50 text-red-800 ring-red-200",
+                          sla.tone === "soon" && "bg-amber-50 text-amber-900 ring-amber-200",
+                          sla.tone === "ok" && "bg-slate-50 text-slate-700 ring-slate-200",
+                        )}
+                      >
+                        {sla.label}
+                      </span>
+                    );
+                  })()}
+                  <div className="mt-1 text-xs text-slate-500">
+                    {a.launchDate ? `Launches ${a.launchDate} · ` : ""}waiting {timeAgo(a.submittedAt).replace(/ ago$/, "")}
+                  </div>
+                </td>
               </tr>
             ))}
           </tbody>
