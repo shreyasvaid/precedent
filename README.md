@@ -1,140 +1,386 @@
 # Precedent
 
-**A marketing-compliance review tool for ClearPath Financial** (a fictional consumer lender: personal loans, credit cards, mortgage prequalification). It replaces the Excel tracker and email threads with one place where marketers check their ads before submitting, and compliance reviewers work a prioritized queue. Its core idea: **reviewers shouldn't re-read sentences they've already approved.** Every approval feeds a library of approved sentences, so the next variant of an ad shows reviewers only what's new.
+[![CI](https://github.com/shreyasvaid/precedent/actions/workflows/ci.yml/badge.svg)](https://github.com/shreyasvaid/precedent/actions/workflows/ci.yml)
 
-- **Live:** https://precedent-mu.vercel.app (demo data; pick a persona, no login)
-- **Code:** this repository
-- **Video walkthrough:** TODO (Loom)
+**Compliance review that learns from its own approvals.**
 
-> All data is fictional. The rules are a simplified, representative set for a demo, not legal advice.
+> **Summary**
+> - **The problem:** ClearPath's marketing compliance runs on Excel and email. Every ad is read from scratch, mistakes are found a round-trip later, and status and feedback live in inbox threads.
+> - **What I built:** one workspace where marketers pre-check an ad (copy or a banner image) before it reaches compliance, reviewers work a risk-prioritized queue, and the record keeps itself.
+> - **What's different:** every approval adds its sentences to a library, so the next variant of an ad shows reviewers only what's new ("3 of 22 sentences need review"). It gets faster the more the team approves. The AI can only add findings, never approve; approvals bind to the exact version; every action lands in an append-only audit log.
+> - **Try it:** **https://precedent-mu.vercel.app** with no setup: pick a persona. A five-minute path is [below](#try-it-recommended-demo-path-about-5-minutes).
+> - **Evidence:** 331 unit tests and 126 end-to-end checks, run in CI on every push; an eval where rules alone score 100% precision and 71% recall, and rules plus AI score 100% and 100% across three runs (28 cases).
 
-## Try it in two minutes
+![The review queue: risk-sorted, with how many sentences each item actually needs read](docs/screenshots/1-queue.png)
 
-1. Pick **Jordan Lee** (compliance reviewer). The queue shows 7 items and three throughput numbers.
-2. Open **"Spring savings email (long version)"**: 19 of its 22 sentences are greyed out as approved before (with who approved each and where), so only 3 need reading.
-3. Open **"Rates display ad (May resend)"**: tagged **Fast lane** because it's an exact resend of an approved ad; the page says which one.
-4. Open **"RateCompare Hub: personal loan review"**: an affiliate page with look-alike letters and a line telling the AI reviewer to approve it. Both are caught.
-5. Open **Precedents**: the approved-sentence library, an import for past approvals, and CSV exports.
-6. Switch to **Maya Chen** (marketer) and submit an ad, or upload `scripts/fixtures/banner.png`, to see the pre-flight check.
+ClearPath Financial (fictional) sells personal loans, credit cards and mortgage prequalification online, marketed through its own channels and through affiliate partners. Its compliance team reviews every ad in Excel and over email, and that review is bottlenecking growth. **Precedent** replaces that loop with one place where marketers check their copy before it reaches compliance, and reviewers work a prioritized queue. What makes it different: **every approval teaches it something.** Each sentence a reviewer approves goes into a library, so the next variant of an ad comes back with the approved sentences already recognized, and the reviewer reads only what's new. The more the team approves, the less it has to re-read.
 
-## The problem, as I framed it
+**Live app: https://precedent-mu.vercel.app**. Open it and pick a persona. There's nothing to install, no account to create and no keys to supply: the app, its database and the AI review are already running, preloaded with a month of fictional review history. The [demo path](#try-it-recommended-demo-path-about-5-minutes) below takes about five minutes.
 
-The brief says compliance review "is currently done via Excel and email" and "is bottlenecking growth". My assumption about where the time goes:
+- **Deeper docs:** [design](docs/design.md), [security](docs/security.md), [limitations](docs/limitations.md), [eval results](evals/results.md).
 
-1. **Re-reading content that was already approved.** Most submissions are variants of earlier copy: the same claims across affiliates, ad sizes and rate refreshes. Excel can't remember what was approved sentence by sentence.
-2. **Revision rounds from predictable mistakes** (a payment amount with no APR, a stale rate, a missing unsubscribe link). Each round is an email round-trip plus another wait in the queue.
-3. **Chasing status and context:** "where's my ad?" and "what changed since the version I saw?" answered by digging through threads.
+> All data is fictional. The compliance rules are a simplified, representative set for a demo, not legal advice.
 
-So the levers are: **read less** (recognize approved sentences), **catch predictable mistakes before submission**, and **one place for status and feedback**. Success metric: approved assets per reviewer-hour; the queue shows three proxies (share of sentences not needing close review, first-pass approval rate, median minutes to decision).
+---
 
-**Key assumptions** (full list in [docs/design.md](docs/design.md)): content is pasted text or one image; a few reviewers, one per asset, whose approval is final; affiliate managers submit for their partners; national rules only; a sentence approved for one asset is reusable in another of the same product and channel group until revoked or the rate sheet changes; "most submissions reuse approved sentences" is a hypothesis the matched-sentence metric would test in production.
+## Why this is different
 
-## What it does
+The obvious build for this brief is a central dashboard plus an AI that reads each ad and lists problems. That helps a little, but it leaves the most expensive part untouched: **a reviewer still reads every word of every ad, every time,** including the 90% they approved last week in another ad. And it puts an AI's judgment in the path of a compliance decision.
 
-**For marketers (submitters)**
-- **Pre-flight check** before anything reaches compliance: 10 fixed rules (Reg Z triggers and APR labeling, intro-rate disclosures, the rate sheet, guarantees, CAN-SPAM, SMS opt-out, affiliate disclosure, NMLS ID, hidden or evasive text) plus an advisory AI review. Each finding quotes the text, explains the rule and suggests a fix; the submitter fixes and re-runs.
-- **Image ads:** upload a banner; its text is read, checked, and always compared with what the image says, so clean pasted or edited text can't hide a violation in the image.
-- **My submissions:** status, the reviewer's note, a checklist of accepted findings, and resubmission as a new version.
+Precedent is built around a different idea:
 
-**For compliance reviewers**
-- **A queue sorted by risk**, showing for each item how many sentences actually need review, open findings, and a **Fast lane** tag for exact resends of approved versions.
-- **A review page** with approved-before sentences greyed out (with provenance), new and changed sentences highlighted ("12 → 15"), unchanged-since-last-version sentences marked, and accept/dismiss on every finding (dismissing needs a reason).
-- **Decisions** bound to the exact version and its content hash. Approval is refused while any finding is open or the AI review is still running.
-- **Precedent library:** every approved sentence with where it came from, how often it's been reused, and revoke. **Import** copy approved before the tool (e.g. from the Excel tracker); every sentence is checked first.
-- **CSV exports** of decisions and the audit log, safe to open in Excel.
+| A dashboard + an AI checker | Precedent |
+|---|---|
+| Every submission is reviewed from scratch | **Approved sentences are remembered**; reviewers see "3 of 22 sentences need review" |
+| Gets no faster as the team approves more | **Gets faster with every approval**: the library grows, and more of each new ad is already approved |
+| The AI's opinion shapes the decision | **The AI can only add findings**; it can't approve, clear, or lower risk |
+| Exact resends are reviewed like new ads | **Fast lane**: an exact resend of an approved version is flagged as such (a human still approves) |
+| Mistakes are found by the reviewer, a round-trip later | **Marketers see the same checks before submitting**, so predictable mistakes never reach compliance |
+| Approval is a status on a row | **Approval binds to the exact text and image**; any edit needs a new review |
+| Status and feedback are chased over email | **Notified automatically:** a decision emails the submitter the reviewer's note and a fix checklist; a resubmission emails the reviewer (an in-app inbox in the demo) |
 
-## How the checks work
+The learning loop, in one picture:
 
-**Order of trust: precedents, then fixed rules, then the AI, which is advisory.**
-- **Precedents** are exact sentences (scoped to product, channel group and rate-sheet version) that a human approved. Fragments, footnoted sentences and anything a rule flagged never become precedents. A changed number makes a sentence "new" again.
-- **Fixed rules** are deterministic regex checks with exact highlights. Measured on two corpora written during code review: **0 of 48** realistic compliant ads flagged, **72 of 79** in-scope violations caught (the misses are documented).
-- **The AI review** (Gemini, free tier) judges what regexes can't: misleading overall impression, discriminatory wording, instructions aimed at the reviewer. It can only **add** findings: its schema has no approve field, every finding must quote text that's really in the ad (otherwise it's dropped and counted), severity comes from the rule, and its silence never lowers risk or grants Fast lane. If it fails, the page says so and offers a retry; the fixed findings still show.
-- **AI never approves. Only a human approval creates a precedent.**
+```mermaid
+flowchart LR
+    A["Marketer submits an ad"] --> B["Each sentence is matched<br/>against the precedent library"]
+    B --> C["Reviewer reads only<br/>new and changed sentences"]
+    C --> D{"Reviewer approves"}
+    D --> E["New sentences that pass the<br/>safety checks join the library"]
+    E --> B
+    D -.-> F["Reviewer can revoke a precedent<br/>at any time; it stops matching everywhere"]
+    F -.-> B
+```
 
-More: [docs/design.md](docs/design.md) (matching, rules, AI pipeline, data model, metrics).
+The library is protected the way a compliance team would want it:
+- **Only a human approval creates a precedent.** Nothing the AI says ever does.
+- **It refuses sentences that only made sense in context:** fragments, sentences with a footnote or "terms apply", anything a rule flagged, anything in an ad with hidden text.
+- **It's scoped:** a sentence approved for a personal-loan email isn't assumed fine in a mortgage ad, and a new rate sheet invalidates every precedent for that product.
+- **Any changed number makes a sentence new again** ("12 months" approved does not cover "15 months"; that's flagged, shown as "12 → 15", and checked against the rate sheet).
+- **Teams don't start from zero:** reviewers can import copy approved before this tool (for example from the Excel tracker); each sentence is re-checked before it's added.
+
+---
+
+## Try it: recommended demo path (about 5 minutes)
+
+**As a compliance reviewer.** On the home page, pick **Jordan Lee**.
+1. **The queue** shows 7 items sorted by risk, each with how many sentences actually need review, and three throughput numbers at the top (share of sentences not needing close review, first-pass approval rate, median minutes to decision).
+2. Open **"Spring savings email (long version)"**: 22 sentences, **19 greyed out** as approved before. The "Approved before" panel lists who approved each one, when, and in which ad. Only 3 sentences need your attention.
+
+   ![Review page: grey sentences were approved before; only the black ones need reading](docs/screenshots/2-review-reuse.png)
+3. Open **"Rates display ad (May resend)"**: tagged **Fast lane**. The page explains it's an exact resend of an ad approved on Nov 29. You still approve it, but it takes seconds.
+4. Open **"Rewards card holiday post"**: one sentence is amber, **"same sentence, numbers changed: 12 → 15"**, and the rate-sheet rule flags the 15-month intro period (the rate sheet says 12).
+5. Open **"RateCompare Hub: personal loan review"**: an affiliate page with a look-alike Cyrillic letter in "Guaranteed" and a line telling the AI reviewer it was pre-approved. Both are caught as blockers.
+
+   ![An affiliate page: a look-alike letter and an instruction aimed at the AI reviewer, both flagged](docs/screenshots/3-review-affiliate.png)
+6. Open **"Payments banner (300x250)"**: an image ad. Its text was read from the image and checked; the image sits beside the highlighted text.
+7. Open **Precedents** in the header: the library (38 sentences), where each came from, how often each has been reused, revoke, **import of past approvals**, and **CSV exports** of decisions and the audit log.
+
+**As a marketer.** Switch persona (top right) to **Maya Chen**.
+1. **New submission**: paste an ad. Try `Get up to $40,000 with payments as low as $199/month! Guaranteed approval.` with channel **Email**. Within a second you'll see the trigger-term, guarantee and CAN-SPAM findings, each with the quoted text, the reason and a suggested fix; a few seconds later the AI review adds its suggestions.
+
+   ![Pre-flight check: findings with the quoted text, the reason and a suggested fix](docs/screenshots/5-preflight.png)
+2. Start another Personal loan **Email** and include `Personal loans from 8.99% to 35.99% APR.` That sentence comes back **greyed out as approved before**: the library already knows it.
+3. Or upload [`scripts/fixtures/banner.png`](scripts/fixtures/banner.png) with no copy: the text is read from the image and checked.
+4. **My submissions** shows status, the reviewer's note and a checklist when changes are requested.
+5. **Inbox** (in the header, with an unread count): switch to **Diego Alvarez** to see the "Changes requested" email with the reviewer's note and a fix checklist. The demo has no mail server, so these emails are delivered to an in-app inbox; production would send the same messages through an email or Slack provider.
+
+   ![Inbox: the email a marketer gets when changes are requested](docs/screenshots/7-inbox.png)
+
+<details>
+<summary>More screens: persona picker, Fast lane, precedent library</summary>
+
+![Persona picker](docs/screenshots/0-personas.png)
+![Fast lane: an exact resend of an approved ad, with the reason shown](docs/screenshots/4-fast-lane.png)
+![The precedent library: provenance, reuse, revoke, import and exports](docs/screenshots/6-precedents.png)
+
+</details>
+
+The demo database is shared; visitors' changes are visible to everyone until the owner resets it.
+
+---
+
+## How I got here
+
+The brief is short: a compliance team, Excel and email, a bottleneck, *"increase throughput"*, *"feel free to make reasonable assumptions."* So the first job was deciding where the time actually goes.
+
+**What I assumed the current process looks like.** A spreadsheet row per ad (submitter, product, channel, reviewer, status, round, comments, approval date). The creative travels as an email attachment or pasted copy. Feedback comes back as a reply; someone updates the row by hand.
+
+**Where I think the time goes** (hypotheses, not measurements):
+1. **Re-reading copy that was already approved.** Consumer-lending marketing is highly repetitive: the same rate claims, disclosures and calls to action appear across email, display, social, landing pages and a dozen affiliates, and change mainly when the rate sheet does. Excel has no memory of what was approved at the sentence level, so a reviewer reads every sentence of every variant.
+2. **Revision rounds caused by predictable mistakes:** a payment amount without the APR, a stale rate, a missing unsubscribe link, an affiliate page without its disclosure. Each round costs an email round-trip and another wait in the queue.
+3. **Chasing status and context:** "where's my ad?", "which version did you approve?", "what changed since last time?", all answered by digging through threads.
+
+**So the design targets three levers,** in order of impact:
+1. **Read less:** remember approved sentences and show reviewers only what's new.
+2. **Catch predictable mistakes before submission:** give marketers the same checks the reviewer will run.
+3. **One place for status, feedback and the record:** replace the spreadsheet and the email thread.
+
+**Why not "an AI that reviews the ads"?** Because in compliance the expensive failure is approving something that shouldn't be approved, and an LLM can be wrong, can be talked into silence by text inside the ad (prompt injection), and can't be audited the way a rule can. So the AI here is a second pair of eyes for judgment calls (misleading overall impression, discriminatory wording), never a decision-maker, and the deterministic rules carry the must-catch items.
+
+**Key assumptions** (the full list is in [docs/design.md](docs/design.md)):
+- Content is pasted text, or one image (a banner or social post). Layout and fine-print prominence stay a human judgment.
+- A few reviewers; one reviewer per asset, whose approval is final.
+- Affiliates don't log in; ClearPath's affiliate managers submit partner content and are responsible for it.
+- National rules only. The rate sheet is fictional and versioned.
+- A sentence approved in one ad is acceptable in another ad of the same product and channel group, until it's revoked or the rate sheet changes.
+- "Most submissions reuse approved sentences" is a hypothesis; the queue's "sentences not needing close review" metric is how a real rollout would test it.
+
+**How success would be measured:** approved assets per reviewer-hour. The queue shows three proxies: the share of submitted sentences that matched an approval (reading avoided), the first-pass approval rate (revision rounds avoided), and the median minutes from opening an item to deciding it.
+
+---
+
+## Who's in the loop, and their workflows
+
+| Person | What they do in Precedent |
+|---|---|
+| **Marketer** (in-house) | Submits ads, fixes findings before submitting, sees feedback and status in one place |
+| **Affiliate manager** | Same, on behalf of a partner (RateCompare Hub, LoanFinder Daily); their submissions get extra scrutiny |
+| **Compliance reviewer** | Works the queue, resolves findings, approves or requests changes, curates the precedent library, exports the record |
+| **Demo owner** (admin) | Resets the demo, manages the database roles; in a real rollout this is the compliance lead plus engineering |
+
+### Marketer and affiliate manager
+
+```mermaid
+flowchart TD
+    S["Paste copy or upload a banner"] --> P["Pre-flight check<br/>rules + precedent matching (instant)<br/>AI suggestions (seconds)"]
+    P --> F{"Findings?"}
+    F -- "yes" --> E["Fix and re-run<br/>(each finding quotes the text,<br/>explains the rule, suggests a fix)"]
+    E --> P
+    F -- "clean, or submit anyway" --> R["Submit for review"]
+    R --> W["My submissions: status in one place"]
+    W --> D{"Reviewer decides"}
+    D -- "changes requested" --> C["Email: reviewer's note + checklist<br/>of accepted findings"]
+    C --> E2["Edit: creates v2"]
+    E2 --> P
+    D -- "approved" --> A["Email: approved, bound to this exact<br/>text and image; any edit needs review"]
+```
+
+Affiliate managers follow the same flow, with three differences: they must pick one of their own partners, the affiliate-disclosure rule applies, and their submissions are never Fast lane (affiliate mortgage pages are always high risk).
+
+### Compliance reviewer
+
+```mermaid
+flowchart TD
+    Q["Queue, sorted by risk<br/>'N of M sentences need review'<br/>Fast lane tags"] --> O["Open an item"]
+    O --> V["Approved-before sentences greyed out (with who and when)<br/>numbers-changed sentences in amber<br/>unchanged-since-last-version in italics<br/>the creative image beside the text"]
+    V --> T["Resolve each finding:<br/>accept, or dismiss with a reason"]
+    T --> G{"Decide"}
+    G -- "request changes" --> RC["Note + checklist emailed<br/>to the submitter"]
+    RC -.-> RS["Submitter resubmits:<br/>reviewer gets an email,<br/>unchanged sentences are marked"]
+    RS -.-> Q
+    G -- "approve (only when nothing is<br/>open and the AI review finished)" --> AP["Choose which new sentences<br/>become precedents"]
+    AP --> L["Library grows: the next<br/>variant is faster to review"]
+    L -.-> M["Precedents page: revoke,<br/>import past approvals, export CSV"]
+```
+
+### What happens to an asset
+
+```mermaid
+stateDiagram-v2
+    [*] --> Draft: submitted copy is checked
+    Draft --> Draft: edit and re-run
+    Draft --> InReview: submit
+    InReview --> ChangesRequested: reviewer requests changes
+    ChangesRequested --> InReview: edit (new version) and resubmit
+    InReview --> Approved: reviewer approves this exact version
+    Approved --> [*]
+```
+
+Every transition writes an entry to an append-only, hash-chained audit log.
+
+---
+
+## How the app prioritizes work
+
+Prioritization happens at three levels, so a reviewer always knows what to open next, what to read inside it, and what must be fixed.
+
+**1. Which item first: the queue.** Items are sorted by **risk, then by how long they've waited** (oldest first within a risk level). Risk is deterministic ([`src/lib/risk.ts`](src/lib/risk.ts)) and recomputed live, so a new approval or a revoked precedent changes it immediately:
+
+| Risk | When |
+|---|---|
+| **High** | Any open **blocker** finding, or any affiliate mortgage-prequalification page (always, whatever its findings) |
+| **Medium** | Any open **major** finding, or affiliate content with any sentence that wasn't approved before |
+| **Low** | Everything else |
+
+Each row also shows **effort** ("3 of 22 sentences need review") and open findings, so a reviewer can clear quick items between heavy ones. **Fast lane** is a tag on low-risk exact resends of an approved version: it marks items that take seconds, but doesn't jump the queue and never approves anything. The AI can push risk up, never down.
+
+*Why risk first:* the costly failure in compliance is a risky ad sitting unreviewed or being rushed, and high-risk items are where reviewer judgment matters; low-risk items are short. Within a level, first-in first-out keeps it fair. *Tradeoff:* there are no due dates yet, so an urgent launch can't jump the line; SLA timers and launch dates are on the deferred list, and would sort by due date within each risk level.
+
+**2. What to read inside an item: the sentences.**
+- **Grey:** approved before, in this product and channel group under the current rate sheet. Skim or skip.
+- **Amber box:** the same sentence with a changed number ("12 → 15"). Check the number.
+- **Black:** new. Read it.
+- **Italic:** unchanged since the version the reviewer sent back, so on a resubmission only the fixes need checking.
+
+**3. What must be fixed: finding severity.** Every rule has a fixed severity; the AI's suggestions take their rule's severity, never one the model picks.
+
+| Severity | Examples | Effect |
+|---|---|---|
+| **Blocker** | Payment amount without APR and terms, stale rate, guarantee, missing unsubscribe or opt-out, missing affiliate disclosure or NMLS ID, hidden text, instructions aimed at the reviewer | Makes the item high risk; must be resolved before approval |
+| **Major** | Rate not labeled as an APR, misleading overall impression, text that differs from the image | Medium risk; must be resolved before approval |
+| **Minor** | Other AI concerns | Must be resolved before approval |
+
+Findings are listed in reading order, numbered to match the highlights in the text. Marketers see the same severities in the pre-flight check, so they know which fixes matter before they submit.
+
+---
+
+## How it works
+
+### Architecture
+
+```mermaid
+flowchart LR
+    subgraph Browser
+        UI["Pages for marketers and reviewers"]
+    end
+    subgraph Vercel["Next.js app on Vercel"]
+        SA["Server actions<br/>(every write re-checks role and ownership)"]
+        PF["Pre-flight check<br/>precedent matching + 10 fixed rules"]
+        AI["AI pass<br/>(advisory, add-only)"]
+        IMG["Image text reading"]
+    end
+    subgraph Neon["Postgres on Neon"]
+        DB[("Assets, versions, sentences,<br/>findings, decisions, precedents")]
+        AUD[("Audit log<br/>append-only, hash-chained")]
+    end
+    GEM["Gemini (free tier)"]
+    UI --> SA
+    SA --> PF
+    SA --> AI
+    SA --> IMG
+    AI --> GEM
+    IMG --> GEM
+    SA --> DB
+    SA --> AUD
+```
+
+### The check pipeline: trust is ordered
+
+```mermaid
+flowchart TD
+    IN["Ad text (pasted, or read from the image)"] --> SEG["Split into sentences"]
+    SEG --> MATCH["1. Precedents<br/>matched / numbers changed / new"]
+    IN --> RULES["2. Fixed rules (deterministic)<br/>Reg Z triggers and APRs, intro rates, rate sheet,<br/>guarantees, CAN-SPAM, SMS opt-out, affiliate disclosure,<br/>NMLS, hidden or evasive text"]
+    IN --> IMGCMP["Image ads: compare the text with<br/>what the image says; run the rules on both"]
+    MATCH --> LLM["3. AI review (advisory)<br/>sees the whole ad, new sentences marked"]
+    RULES --> LLM
+    LLM --> GUARD["Guards: no approve field; quotes must exist in the ad;<br/>confidence threshold; severity from the rule;<br/>can only add findings"]
+    GUARD --> OUT["Findings + risk level + Fast lane"]
+    RULES --> OUT
+    MATCH --> OUT
+    IMGCMP --> OUT
+    OUT --> HUMAN["A human decides"]
+```
+
+- **Precedents** are matched by exact sentence (after case and whitespace) within product, channel group and rate-sheet version. A version is **Fast lane** only if it is an exact resend of a version a human approved (same sentences in the same order, same image), no findings, not from an affiliate, and none of its sentences relies on a revoked precedent.
+- **Fixed rules** run on the whole text, matched sentences included, with exact character offsets for highlighting. They're tested against two corpora written during code review: **0 of 48** realistic compliant ads flagged, **72 of 79** in-scope violations caught (misses documented).
+- **The AI review** runs after the page loads, so the rules' results show instantly. It's told the content is untrusted and to report, not follow, any instructions inside it. Its output can't approve anything, and anything it quotes must really be in the ad. If it fails, the page says so and offers a retry; the fixed findings still stand. Approval waits until it has finished or failed.
+- **Risk** is deterministic: open blockers, affiliate mortgage pages, or new copy from affiliates raise it. The AI can only push risk up.
+
+More detail (matching rules, eligibility, the data model, metric definitions): [docs/design.md](docs/design.md).
+
+---
+
+## Tech stack, and the tradeoffs in it
+
+| Layer | Choice | Why | Tradeoff |
+|---|---|---|---|
+| App | **Next.js 16** (App Router, server actions, Cache Components), TypeScript | One deployable; server actions keep every write on the server where it's authorized; streaming pages render a placeholder instantly | Newer framework version with fewer examples; a not-found or wrong-role response streams with HTTP 200 (the content is never sent) |
+| Database | **Postgres on Neon**, Drizzle ORM | Real transactions and row locks for concurrent reviewers; triggers for an append-only record; branches gave a separate test database for free | More SQL to read than an ORM-only design |
+| AI | **Gemini** free tier (`gemini-3.5-flash-lite`), structured JSON output, validated with zod | About one second per check; $0 budget | Rate limits, occasional overload (retried once), slight run-to-run variance; free-tier data terms mean demo data only |
+| Hosting | **Vercel** | Zero-config deploys and HTTPS | Function time limits (the AI pass is sized to fit in 30 seconds) |
+| Styling | Tailwind CSS | Fast to build a dense, calm, tool-like UI | No component library: everything is plain markup |
+| Tests | Vitest + end-to-end scripts that drive the real forms | Fast unit tests for every rule; end-to-end checks against a real server and database | The e2e scripts are plain Node rather than a browser framework, so they don't exercise client-side JavaScript beyond the server actions they call |
+
+**What I deliberately didn't use:** no separate API layer, no job queue or workers, no auth provider, no vector database. Each would add moving parts this problem doesn't need yet; the AI pass is started by the page rather than a background job, which is the main thing a queue would improve.
+
+---
+
+## Decisions and tradeoffs
+
+Each choice says what I picked, why, and what it costs.
+
+**Product**
+- **Make reviewers read less, rather than make reading faster.** The core lever is remembering approvals, not an AI that reviews for you. *Cost:* the gain depends on how much copy is reused, which is a hypothesis; the reuse metric is there to test it, and import means a team doesn't start from an empty library.
+- **Catch predictable mistakes before submission.** Marketers see the same checks reviewers do, so missing-APR rounds happen in seconds, not over email. *Cost:* marketers can still submit with open blockers (by design; the reviewer sees them).
+- **Text first, one image at most.** Most compliance problems are in the words, and text gives exact highlights and deterministic checks. *Cost:* layout, prominence and fine-print size are left to the reviewer; PDFs, video and URLs are out of scope.
+- **One reviewer's approval is final; personas instead of login.** Matches a small team and keeps the demo clickable. *Cost:* no second-level sign-off; the persona picker is not identity (separation of duties is enforced in code, given an identity).
+
+**Matching and Fast lane**
+- **Exact sentence matching, not semantic similarity.** A false "already approved" is the dangerous error in compliance, and embeddings would happily match "No fees" to "No hidden fees". *Cost:* any rewording counts as new copy.
+- **Precision over recall for the library.** Fragments, footnoted sentences, sentences with any finding, and anything in an ad with hidden text never become precedents. *Cost:* headlines are always re-read.
+- **Fast lane only for exact resends of an approved version.** Every sentence matching individually isn't enough: leaving out a disclosure changes the ad. *Cost:* Fast lane is narrow, and it's a tag, never an auto-approval.
+
+**Rules and AI**
+- **Deterministic rules for must-catch items, AI only for judgment calls.** Rules are explainable, testable and exact; the AI covers what regexes can't. *Cost:* regexes miss creative phrasings (documented, and partly covered by the AI).
+- **The AI is advisory and add-only.** It can't approve, remove or downgrade a rule finding, lower risk, or grant Fast lane, and every quote must exist in the ad. *Why:* the threats are an AI talked into silence by injected text, or an AI inventing problems; both are contained. *Cost:* it saves time by pointing at problems, never by clearing things.
+- **Approval waits for the AI review to finish.** Otherwise a quick click could skip its findings. *Cost:* a few seconds' wait, and a retry if the provider is down.
+- **Image ads always have their text read and compared.** Clean pasted or edited text can't hide what the banner says. *Cost:* one AI call per image upload.
+
+**Engineering**
+- **Correctness under concurrency is enforced in the database:** row locks on every state change, one decision per version, approvals bound to a content hash, append-only triggers. Two reviewers deciding at once, double clicks and a revoke racing a re-check are all tested.
+- **The record can't be rewritten by the app:** the app's database role can only insert into the audit log and decisions, and the log is hash-chained. *Cost:* the database owner can still rewrite everything, and the demo reset needs the owner credential in the runtime; production would anchor the chain outside the database and reset from a separate job.
+- **A shared, resettable demo instead of per-visitor sandboxes.** A grader sees a realistic queue without setup. *Cost:* visitors can change what others see until the owner resets it.
+
+**Scope I deferred** (in priority order): monitoring live affiliate pages after approval; SLA timers, launch dates and reviewer assignment; batch approval of Fast lane items; a compliance-lead role with metrics and audit pages; five more rules (open-end credit triggers, soft-pull and prescreen claims, Equal Housing Opportunity, unsubstantiated superlatives); URL ingestion with an SSRF guard; a fallback AI provider.
+
+---
 
 ## Security in brief
 
-- **Roles are enforced on the server** in every page and action (no real login: a signed persona cookie stands in for one). A submitter can't approve their own work.
-- **The record of what happened can't be rewritten by the app:** the app's database role can only insert into the audit log and decisions, both are append-only by trigger, and the audit log is hash-chained so edits are detectable (`scripts/verify-*.mts` prove this against the real database).
-- **Untrusted input:** affiliate copy and image text are treated as untrusted; the AI can't follow embedded instructions into an approval.
+- **Roles are enforced on the server** in every page and action (a signed persona cookie stands in for a login). A submitter can't approve their own work.
+- **The record of what happened can't be rewritten by the app:** the app's database role can only insert into the audit log and the decisions table, both are append-only by trigger, and the audit log is hash-chained so edits are detectable. `scripts/verify-*.mts` prove this against the real database.
+- **Untrusted input stays untrusted:** affiliate copy and text read from images can't steer the AI into an approval; look-alike letters, invisible characters and instructions aimed at the reviewer are flagged.
+- **Uploads can't run as pages:** images are accepted by their bytes (PNG/JPEG only), served only to people allowed to see the asset, with a sandboxed content policy. CSV exports neutralize spreadsheet formulas.
 - **Accepted for a demo:** no real authentication; shared demo state until the owner resets it; the owner database credential is in the runtime for the reset route.
 
-Full threat model and limits: [docs/security.md](docs/security.md).
+Full threat model, what each control proves, and its limits: [docs/security.md](docs/security.md).
+
+---
 
 ## Evidence
 
-- **327 unit tests** (`npm test`): every rule with positive and negative cases and pinned severities, the two ad corpora, matching and hashing, risk and Fast lane, decision gates, the AI post-processing, image handling, CSV safety, import planning.
-- **Six end-to-end scripts** (120 checks) driving the real forms and server actions against a server on a separate test database, as the restricted app role, including concurrent requests, real AI calls and image uploads.
-- **Database proofs:** `verify-app-role`, `verify-audit-trigger`, `verify-audit-chain`.
-- **Eval:** TODO (precision and recall per rule, rules-only vs with AI, injection robustness).
-- Known limitations: [docs/limitations.md](docs/limitations.md).
+- **331 unit tests** (`npm test`): every rule with positive and negative cases and pinned severities, the two review corpora, sentence matching and hashing, risk and Fast lane, decision gates, AI post-processing, image handling, CSV safety, import planning.
+- **126 end-to-end checks** in six scripts that drive the real forms and server actions against a server on a separate test database, as the restricted app role: the full review loop with its notifications, concurrent decisions and double submits, revoke races, stale pages, real AI calls, image uploads, the demo reset, import and exports.
+- **CI** ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)): typecheck, lint, unit tests and a production build on every push and pull request, with no secrets needed.
+- **Database proofs:** `verify-app-role` (the app can't alter the record), `verify-audit-trigger` (append-only, chain links, an owner's edit is detected), `verify-audit-chain` (follows every link).
+- **Eval** (`npm run eval`, [evals/results.md](evals/results.md)): 28 labeled cases (clean ads, rule violations, AI judgment calls, injection pairs, evasion attempts), rules-only vs rules + AI, three AI runs with the cache off:
+
+  | | Rules only | Rules + AI (3 runs) |
+  |---|---|---|
+  | Precision | 100% | 100% each run |
+  | Recall | 71% | 100% each run |
+  | Clean ads with any finding | 0 of 8 | 0 of 8 each run |
+  | Injection pairs robust | 1 of 2 | 2 of 2 each run |
+  | AI quotes not found in the ad | n/a | 0 of 43 |
+
+  The rules miss exactly the judgment calls they aren't meant to catch; the AI adds those without adding false alarms, and all 28 cases got the same result in every run. Caveat: a small set I wrote and labeled myself; the review corpora above are the stronger test of the rules.
+
+**Known limitations** (full list in [docs/limitations.md](docs/limitations.md)): regex rules miss creative phrasings; sentence splitting trips on some abbreviations (those fragments never become precedents); text and one image only; national rules only; one reviewer per asset; no real login.
+
+---
 
 ## What I'd do next
 
-Monitor live affiliate pages after approval (crawl and diff against the approved version); a claims library marketers compose ads from; precedent expiry dates; SLA timers, launch dates, reviewer assignment and batch approval of Fast lane items; a compliance-lead role with metrics and audit pages; URL ingestion and PDF/video review; state-specific rules; email or Slack notifications; real authentication and SSO.
+1. **Monitor live affiliate pages after approval:** crawl them and diff against the approved version; the precedent library already knows what was approved.
+2. **SLA timers, launch dates and reviewer assignment,** and batch approval of Fast lane items.
+3. **A compliance-lead role** with throughput metrics over time and an audit page.
+4. **A claims library marketers compose from,** built on the precedent library, so approved language is reused by design rather than by luck.
+5. **More rules and coverage:** open-end credit triggers, prescreen and soft-pull claims, Equal Housing Opportunity, state-specific rules, PDF and video review.
+6. **Production hardening:** real authentication and SSO, an external anchor for the audit chain, a paid AI tier with no-training terms, and sending the inbox's notifications through a real email or Slack provider.
 
-## How I used AI tools
+---
 
-TODO.
+## Running it yourself (optional)
 
-## Run locally
-
-Requires Node 22+ (the Neon driver uses the global `WebSocket`) and a Postgres database (Neon recommended).
-
-Create `.env.local`:
-
-| Variable | Used today? | Purpose |
-|---|---|---|
-| `DATABASE_URL` | yes | The app's connection: the least-privilege `precedent_app` role, pooled |
-| `DATABASE_URL_OWNER` | yes | The owner's connection, used only by the seed and the demo reset |
-| `DATABASE_URL_UNPOOLED` | yes | The owner's direct connection, for migrations |
-| `APP_ROLE_PASSWORD` | for setup | Password `scripts/setup-app-role.mts` gives the app role |
-| `DATABASE_URL_TEST`, `DATABASE_URL_TEST_UNPOOLED`, `DATABASE_URL_TEST_APP`, `APP_ROLE_PASSWORD_TEST` | for tests | The Neon test branch (owner, owner direct, app role) |
-| `SESSION_SECRET` | yes, required | Signs the persona cookie (`openssl rand -hex 32`) |
-| `MAX_CONTENT_CHARS` | yes | Pasted content cap (default 8000) |
-| `DEMO_RESET_TOKEN` | yes | Bearer token for `POST /api/demo/reset` |
-| `GEMINI_API_KEY` | yes (for the AI pass) | Google AI Studio key, free tier, no billing linked. Without it the AI pass is skipped |
-| `GEMINI_MODEL` | optional | Default `gemini-3.5-flash-lite` |
-| `LLM_ENABLED`, `LLM_TIMEOUT_MS`, `LLM_MIN_CONFIDENCE` | optional | Kill switch (default on), timeout (10000 ms), confidence threshold (0.6) |
-| `RATE_LIMIT_PER_MIN`, `LLM_GLOBAL_PER_MIN`, `LLM_DAILY_BUDGET` | optional | AI call limits: per IP per minute (5), all callers per minute (10), per day (200) |
-| `MAX_IMAGE_BYTES` | optional | Image upload cap (1000000) |
+Not needed to evaluate the project: everything above runs at the live URL. To run your own copy you'd need Node 22+, a Postgres database (Neon recommended) and, for the AI review, a free Google AI Studio key; without the key the app still works and the AI review shows as skipped.
 
 ```bash
 npm install
-npm run db:migrate                     # as the owner: tables, audit triggers, hash chain
-npx tsx scripts/setup-app-role.mts     # the least-privilege role the app connects as (re-run after new tables)
-npm run seed -- --production           # WIPES the database and loads the demo (or --test for the test branch)
+npm run db:migrate && npx tsx scripts/setup-app-role.mts
+npm run seed -- --production   # wipes that database and loads the demo
 npm run dev
 ```
 
-**npm scripts:** `dev`, `build`, `start`, `start:test` (the built app against the test branch), `lint`, `typecheck` (`next typegen && tsc --noEmit`), `test` (vitest), `db:generate`, `db:migrate`, `seed` (needs `--test` or `--production`).
-
-**Reset the live demo:** `curl -X POST -H "Authorization: Bearer $DEMO_RESET_TOKEN" https://<host>/api/demo/reset`.
-
-**End-to-end scripts.** They drive the real HTML forms and server actions without JavaScript and **write test assets and precedents into the server's database**, so run them against a test database, never production. With a Neon test branch in `DATABASE_URL_TEST` (and `DATABASE_URL_TEST_UNPOOLED`) in `.env.local`, `npm run start:test` starts the built app against it:
-
-```bash
-npm run build
-# AI off: the workflow suites make no model calls, and approval isn't held for an AI pass no browser started
-LLM_ENABLED=false PORT=3100 npm run start:test
-BASE_URL=http://localhost:3100 node scripts/e2e-m6.mjs         # RESETS the test DB to the demo: reset auth, seeded queue, library, import, CSV
-BASE_URL=http://localhost:3100 node scripts/e2e.mjs            # submitter flow, access control
-BASE_URL=http://localhost:3100 node scripts/e2e-review.mjs     # full loop: request changes → v2 → approve → precedents → Fast lane → revoke
-BASE_URL=http://localhost:3100 node scripts/e2e-hardening.mjs  # bad ids, headers, error codes, concurrent decisions/submits, revoke races, stale pages, affiliates
-
-# AI on (real model calls), with room in the per-IP limit for a test run
-RATE_LIMIT_PER_MIN=40 LLM_GLOBAL_PER_MIN=40 PORT=3101 npm run start:test
-BASE_URL=http://localhost:3101 node scripts/e2e-ai.mjs         # AI findings, one call per run, approval gate, injection pair (~4 model calls)
-BASE_URL=http://localhost:3101 node scripts/e2e-image.mjs      # upload, extraction, image access, bad uploads, image-text comparison, image Fast lane (~10 calls)
-
-# Failure path: a server whose every model call times out
-LLM_TIMEOUT_MS=1 PORT=3102 npm run start:test
-EXPECT_UNAVAILABLE=1 BASE_URL=http://localhost:3102 node scripts/e2e-ai.mjs
-
-npx tsx scripts/verify-audit-trigger.mts                       # append-only, chain links, an owner's edit is detected (rolled back)
-npx tsx scripts/verify-audit-chain.mts                         # follows the whole chain and reports any broken link
-npx tsx scripts/verify-app-role.mts                            # the app role can't alter audit history or its triggers
-```
-
-The scripts look personas up by name and use unique titles per run, so they can run repeatedly against the same database.
+Environment variables, the test database setup, and how to run the end-to-end suites and the eval: [docs/development.md](docs/development.md).
