@@ -11,12 +11,15 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { CHANNELS, PRODUCTS, RATE_SHEET_VERSION } from "@/config/products";
 import { getDb } from "@/db/client";
-import { assets, claims, decisions, findings, precedents, users, versions } from "@/db/schema";
+import { assets, checkRuns, claims, decisions, findings, precedents, users, versions } from "@/db/schema";
 import { logAudit } from "@/lib/audit";
 import { assessVersions } from "@/lib/assessment";
-import { ActionError, latestVersion, lockAsset, recomputeAsset, saveCheck } from "@/lib/assets";
+import { ActionError, latestCheckRun, latestVersion, lockAsset, recomputeAsset, saveCheck } from "@/lib/assets";
 import { channelGroupOf, contentHash, precedentEligibility } from "@/lib/claims";
 import { parseId } from "@/lib/ids";
+import { anchorFindings } from "@/lib/llm/anchor";
+import { judge, llmEnabled, PROMPT_VERSION } from "@/lib/llm";
+import { clientIp, takeLlmBudget } from "@/lib/ratelimit";
 import { loadPrecedentIndex, overlaps, preflight } from "@/lib/preflight";
 import { approvalBlockers, DISMISS_REASONS, requestChangesBlockers } from "@/lib/review";
 import { encodeSession, getCurrentUser, SESSION_COOKIE } from "@/lib/session";
@@ -434,4 +437,125 @@ export async function revokePrecedent(formData: FormData) {
     });
   });
   revalidatePath(back);
+}
+
+// ---------------------------------------------------------------- AI pass
+
+const STALE_RUN_MS = 60_000;
+
+// Runs the AI pass for a version after its page has loaded, so the fixed-rule
+// results show instantly. Advisory and add-only: it can add findings (raising
+// risk), never remove or downgrade fixed ones, and never approve anything.
+export async function runAiCheck(rawVersionId: number, retry = false): Promise<void> {
+  const user = await getCurrentUser();
+  const versionId = parseId(String(rawVersionId));
+  if (!user || !versionId || !llmEnabled()) return;
+  const db = getDb();
+  const [row] = await db
+    .select({ version: versions, asset: assets, submitterType: users.submitterType })
+    .from(versions)
+    .innerJoin(assets, eq(assets.id, versions.assetId))
+    .innerJoin(users, eq(users.id, assets.submitterId))
+    .where(eq(versions.id, versionId));
+  if (!row) return;
+  // Same visibility as the pages: submitters their own assets, reviewers submitted versions.
+  if (user.role === "submitter" && row.asset.submitterId !== user.id) return;
+  if (user.role === "reviewer" && !row.version.submittedAt) return;
+
+  // Claim the run: only one request moves it to "running".
+  const run = await latestCheckRun(db, versionId);
+  if (!run) return;
+  const stale = run.llmStatus === "running" && (!run.startedAt || Date.now() - run.startedAt.getTime() > STALE_RUN_MS);
+  const claimable = run.llmStatus === "pending" || stale || (retry && run.llmStatus === "unavailable");
+  if (!claimable) return;
+  const [claimed] = await db
+    .update(checkRuns)
+    .set({ llmStatus: "running", startedAt: new Date(), error: null })
+    .where(and(eq(checkRuns.id, run.id), eq(checkRuns.llmStatus, run.llmStatus)))
+    .returning({ id: checkRuns.id });
+  if (!claimed) return;
+
+  const finish = async (values: Partial<typeof checkRuns.$inferInsert>) => {
+    await db.update(checkRuns).set(values).where(and(eq(checkRuns.id, run.id), eq(checkRuns.llmStatus, "running")));
+    revalidatePath(`/assets/${row.asset.id}`);
+    revalidatePath(`/review/${row.asset.id}`);
+  };
+
+  const budget = await takeLlmBudget(await clientIp());
+  if (!budget.ok) return finish({ llmStatus: "unavailable", error: budget.reason });
+
+  const [claimRows, fixedRows] = await Promise.all([
+    db.select().from(claims).where(eq(claims.versionId, versionId)),
+    db.select({ ruleId: findings.ruleId }).from(findings).where(and(eq(findings.versionId, versionId), eq(findings.source, "fixed"))),
+  ]);
+  const ordered = claimRows.sort((a, b) => a.idx - b.idx);
+  const result = await judge({
+    product: row.asset.product,
+    channel: row.asset.channel,
+    submitterType: row.submitterType ?? "in_house",
+    alreadyFlagged: [...new Set(fixedRows.map((f) => f.ruleId))],
+    sentences: ordered.map((c) => ({ text: c.text, isNew: c.match !== "matched" })),
+  });
+  if (result.status === "unavailable") {
+    return finish({ llmStatus: "unavailable", error: result.error, model: result.model, latencyMs: result.latencyMs });
+  }
+
+  const anchored = anchorFindings(
+    row.version.contentText,
+    ordered.map((c) => ({ start: c.spanStart, end: c.spanEnd, text: c.text })),
+    result.findings,
+    Number(process.env.LLM_MIN_CONFIDENCE ?? 0.6),
+  );
+  await db.transaction(async (tx) => {
+    await lockAsset(tx, row.asset.id);
+    // Discard the result if the copy changed while the model was thinking, or
+    // a newer check replaced this run.
+    const [now] = await tx.select({ contentHash: versions.contentHash }).from(versions).where(eq(versions.id, versionId));
+    const latest = await latestCheckRun(tx, versionId);
+    if (!now || now.contentHash !== row.version.contentHash || latest?.id !== run.id || latest.llmStatus !== "running") return;
+    await tx.delete(findings).where(and(eq(findings.versionId, versionId), eq(findings.source, "llm")));
+    if (anchored.findings.length) {
+      await tx.insert(findings).values(
+        anchored.findings.map((f) => ({
+          versionId,
+          ruleId: f.ruleId,
+          source: "llm" as const,
+          severity: f.severity,
+          spanStart: f.start,
+          spanEnd: f.end,
+          quote: f.quote,
+          explanation: f.explanation,
+          suggestedFix: f.suggestedFix,
+          confidence: f.confidence,
+        })),
+      );
+    }
+    await tx
+      .update(checkRuns)
+      .set({
+        llmStatus: "ok",
+        model: result.model,
+        promptVersion: PROMPT_VERSION,
+        latencyMs: result.latencyMs,
+        unanchoredDropped: anchored.unanchoredDropped,
+        error: null,
+      })
+      .where(eq(checkRuns.id, run.id));
+    await recomputeAsset(tx, row.asset.id);
+    await logAudit(tx, {
+      assetId: row.asset.id,
+      actorId: user.id,
+      type: "ai_check",
+      payload: {
+        versionNo: row.version.versionNo,
+        model: result.model,
+        cached: result.cached,
+        findings: anchored.findings.length,
+        unanchoredDropped: anchored.unanchoredDropped,
+        lowConfidenceDropped: anchored.lowConfidenceDropped,
+      },
+    });
+  });
+  revalidatePath(`/assets/${row.asset.id}`);
+  revalidatePath(`/review/${row.asset.id}`);
 }

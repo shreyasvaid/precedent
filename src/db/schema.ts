@@ -31,7 +31,9 @@ export const CLAIM_MATCHES = ["matched", "numbers_changed", "new"] as const;
 export const REVIEWER_STATUSES = ["open", "accepted", "dismissed"] as const;
 export const DECISIONS = ["approved", "changes_requested"] as const;
 export const TEXT_SOURCES = ["pasted", "extracted", "extracted_edited"] as const;
-export const LLM_STATUSES = ["ok", "unavailable", "skipped"] as const;
+// pending: queued after the fixed check; running: a request is in flight;
+// ok / unavailable: finished; skipped: the AI pass is switched off.
+export const LLM_STATUSES = ["pending", "running", "ok", "unavailable", "skipped"] as const;
 
 export const users = pgTable("users", {
   id: id(),
@@ -143,6 +145,9 @@ export const checkRuns = pgTable("check_runs", {
   promptVersion: text(),
   latencyMs: integer(),
   unanchoredDropped: integer().notNull().default(0),
+  // Why the AI pass didn't finish (shown to users as a fixed message, never raw).
+  error: text({ enum: ["timeout", "rate_limited", "invalid_response", "provider_error", "budget_exhausted"] }),
+  startedAt: timestamp({ withTimezone: true }),
   createdAt: createdAt(),
 });
 

@@ -14,6 +14,7 @@
     "seed": "tsx scripts/seed.mts"
   },
   "dependencies": {
+    "@google/genai": "^3.9.0",
     "@neon/config": "^1.14.19",
     "@neon/env": "^2.1.22",
     "@neondatabase/serverless": "^1.2.2",

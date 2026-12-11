@@ -6,6 +6,7 @@ import { assessVersions } from "@/lib/assessment";
 import { sequenceHash } from "@/lib/claims";
 import type { PreflightResult } from "@/lib/preflight";
 import { overlaps } from "@/lib/preflight";
+import { llmEnabled } from "@/lib/llm";
 import { ENGINE_VERSION } from "@/rules";
 
 type Db = ReturnType<typeof getDb>;
@@ -80,7 +81,13 @@ export async function saveCheck(tx: Tx, versionId: number, result: PreflightResu
     .update(versions)
     .set({ sequenceHash: sequenceHash(result.claims.map((c) => c.exactHash)) })
     .where(eq(versions.id, versionId));
-  await tx.insert(checkRuns).values({ versionId, llmStatus: "skipped", model: null, promptVersion: ENGINE_VERSION });
+  // The AI pass runs after the page loads (runAiCheck); until then it's pending.
+  await tx.insert(checkRuns).values({ versionId, llmStatus: llmEnabled() ? "pending" : "skipped", model: null, promptVersion: ENGINE_VERSION });
+}
+
+export async function latestCheckRun(db: Db | Tx, versionId: number) {
+  const [run] = await db.select().from(checkRuns).where(eq(checkRuns.versionId, versionId)).orderBy(desc(checkRuns.id)).limit(1);
+  return run ?? null;
 }
 
 export async function latestVersion(db: Db | Tx, assetId: number) {
@@ -136,6 +143,7 @@ export async function getAssetDetail(assetId: number) {
     db.select().from(users).where(eq(users.id, asset.submitterId)),
     assessVersions(db, [current.id]),
   ]);
+  const aiRun = await latestCheckRun(db, current.id);
   // Effective matches: a sentence whose precedent was revoked shows as new.
   const assessment = assessments.get(current.id)!;
   const effective = new Map(assessment.claims.map((c) => [c.id, c.match]));
@@ -151,7 +159,7 @@ export async function getAssetDetail(assetId: number) {
           .where(and(eq(findings.versionId, lastRequest.decision.versionId), eq(findings.reviewerStatus, "accepted")))
           .orderBy(asc(findings.id))
       : [];
-  return { asset, versions: allVersions, current, claims: shownClaims, findings: findingRows, decisions: decisionRows, submitter, checklist, assessment };
+  return { asset, versions: allVersions, current, claims: shownClaims, findings: findingRows, decisions: decisionRows, submitter, checklist, assessment, aiRun };
 }
 
 export type AssetDetail = NonNullable<Awaited<ReturnType<typeof getAssetDetail>>>;

@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { decide } from "@/app/actions";
 import { AssetText, MatchLegend } from "@/components/AssetText";
+import { AiStatus } from "@/components/AiStatus";
 import { CheckedFor, FindingsList } from "@/components/FindingsList";
 import { orderFindings } from "@/components/findings";
 import { FindingControls, RevokeForm } from "@/components/ReviewControls";
@@ -14,6 +15,9 @@ import { approvalBlockers, reviewErrorMessage } from "@/lib/review";
 import { requireUser } from "@/lib/session";
 
 const dateFmt = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric" });
+
+// The AI pass is triggered from this page as a server action; give it room.
+export const maxDuration = 30;
 
 export default async function ReviewPage({ params, searchParams }: PageProps<"/review/[id]">) {
   const reviewer = await requireUser("reviewer");
@@ -133,7 +137,16 @@ export default async function ReviewPage({ params, searchParams }: PageProps<"/r
             <h2 className="text-sm font-semibold">
               Findings <span className="font-normal text-slate-500">({live.length} not dismissed)</span>
             </h2>
-            <div className="mt-2">
+            <div className="mt-2 space-y-2">
+              {detail.aiRun && (
+            <AiStatus
+              versionId={current.id}
+              status={detail.aiRun.llmStatus}
+              error={detail.aiRun.error}
+              aiFindings={findings.filter((f) => f.source === "llm").length}
+              unanchoredDropped={detail.aiRun.unanchoredDropped}
+            />
+          )}
               <FindingsList findings={findings} actions={inReview ? (f) => <FindingControls finding={f} /> : undefined} />
             </div>
           </div>
@@ -189,7 +202,7 @@ export default async function ReviewPage({ params, searchParams }: PageProps<"/r
                 : "Not in review."}
             </div>
           )}
-          <CheckedFor />
+          <CheckedFor ai={detail.aiRun?.llmStatus === "ok"} />
         </aside>
       </div>
     </main>

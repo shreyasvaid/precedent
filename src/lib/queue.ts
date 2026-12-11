@@ -4,6 +4,7 @@ import { alias } from "drizzle-orm/pg-core";
 import { getDb } from "@/db/client";
 import { assets, claims, decisions, findings, precedents, reviewOpens, users, versions } from "@/db/schema";
 import { assessVersions } from "@/lib/assessment";
+import { latestCheckRun } from "@/lib/assets";
 import { unchangedSince } from "@/lib/review";
 
 const RISK_ORDER = { high: 0, medium: 1, low: 2 } as const;
@@ -107,6 +108,7 @@ export async function getReviewDetail(assetId: number) {
     assessVersions(db, [current.id]),
   ]);
   const assessment = assessments.get(current.id)!;
+  const aiRun = await latestCheckRun(db, current.id);
   const effective = new Map(assessment.claims.map((c) => [c.id, c.match]));
   const unchanged = unchangedSince(claimRows.map((r) => r.claim), previousClaims);
   return {
@@ -114,6 +116,7 @@ export async function getReviewDetail(assetId: number) {
     current,
     previous,
     assessment,
+    aiRun,
     claims: claimRows.map((r) => {
       // A sentence whose precedent was revoked shows as new, with no "approved before" link.
       const match = effective.get(r.claim.id) ?? r.claim.match;

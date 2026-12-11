@@ -2,6 +2,7 @@ import { eq } from "drizzle-orm";
 import { notFound } from "next/navigation";
 import { submitForReview } from "@/app/actions";
 import { AssetText, MatchLegend } from "@/components/AssetText";
+import { AiStatus } from "@/components/AiStatus";
 import { CheckedFor, FindingsList } from "@/components/FindingsList";
 import { orderFindings } from "@/components/findings";
 import { RecheckForm } from "@/components/RecheckForm";
@@ -11,6 +12,9 @@ import { assets } from "@/db/schema";
 import { getAssetDetail } from "@/lib/assets";
 import { parseId } from "@/lib/ids";
 import { requireUser } from "@/lib/session";
+
+// The AI pass is triggered from this page as a server action; give it room.
+export const maxDuration = 30;
 
 export default async function AssetPage({ params }: PageProps<"/assets/[id]">) {
   const user = await requireUser("submitter");
@@ -111,8 +115,17 @@ export default async function AssetPage({ params }: PageProps<"/assets/[id]">) {
           <h2 className="text-sm font-semibold">
             Findings <span className="font-normal text-slate-500">({open.length} open)</span>
           </h2>
+          {detail.aiRun && (
+            <AiStatus
+              versionId={current.id}
+              status={detail.aiRun.llmStatus}
+              error={detail.aiRun.error}
+              aiFindings={findings.filter((f) => f.source === "llm").length}
+              unanchoredDropped={detail.aiRun.unanchoredDropped}
+            />
+          )}
           <FindingsList findings={findings} />
-          <CheckedFor />
+          <CheckedFor ai={detail.aiRun?.llmStatus === "ok"} />
         </aside>
       </div>
     </main>
