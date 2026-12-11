@@ -85,6 +85,13 @@
       "when": 1796965645178,
       "tag": "0011_decisions_append_only_and_chain_index",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1796968940496,
+      "tag": "0012_notifications",
+      "breakpoints": true
     }
   ]
 }

@@ -13,6 +13,7 @@ import { CHANNELS, PRODUCTS, RATE_SHEET_VERSION } from "@/config/products";
 import { getDb } from "@/db/client";
 import { assets, checkRuns, claims, decisions, findings, precedents, users, versions } from "@/db/schema";
 import { logAudit } from "@/lib/audit";
+import { notifyDecision, notifyResubmitted } from "@/lib/notifications";
 import { assessVersions } from "@/lib/assessment";
 import { ActionError, effectiveAiStatus, latestCheckRun, latestVersion, lockAsset, recomputeAsset, saveCheck } from "@/lib/assets";
 import { channelGroupOf, contentHash, precedentEligibility } from "@/lib/claims";
@@ -319,6 +320,7 @@ export async function submitForReview(formData: FormData) {
       .set({ status: "in_review", submittedAt: now, hasUpdateForSubmitter: false, updatedAt: now })
       .where(eq(assets.id, asset.id));
     await recomputeAsset(tx, asset.id);
+    if (current.versionNo > 1) await notifyResubmitted(tx, { asset, versionNo: current.versionNo, submitterName: user.name });
     await logAudit(tx, {
       assetId: asset.id,
       actorId: user.id,
@@ -489,6 +491,15 @@ export async function decide(formData: FormData) {
         stored = inserted.length;
       }
       await recomputeAsset(tx, asset.id);
+      await notifyDecision(tx, {
+        asset,
+        versionNo: version.versionNo,
+        reviewerName: reviewer.name,
+        decision: decision.data,
+        note: note || null,
+        findings: versionFindings,
+        precedentsCreated: stored,
+      });
       await logAudit(tx, {
         assetId: asset.id,
         actorId: reviewer.id,

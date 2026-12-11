@@ -65,7 +65,7 @@ async function createAndSubmit(cookie, title, content) {
   const path = new URL(r.location, BASE).pathname;
   const assetPage = await get(path, cookie);
   await post(path, formFields(assetPage.html, "Submit for review"), cookie);
-  return { path, id: path.split("/").pop(), checkText: text(assetPage.html) };
+  return { path, title, id: path.split("/").pop(), checkText: text(assetPage.html) };
 }
 
 const maya = await login("Maya Chen");
@@ -107,6 +107,15 @@ ok(r.location?.includes(`/queue?decided=${a.id}`), "request changes redirects to
 // 3. Submitter sees feedback, edits (v2), resubmits
 const mine = await get("/assets", maya.cookie);
 ok(text(mine.html).includes("New feedback"), "submitter sees a New feedback badge");
+// The email that would be sent arrives in the submitter's inbox, with the checklist.
+const inboxMessage = (html, subject) => text([...html.matchAll(/<article[\s\S]*?<\/article>/g)].map((m) => m[0]).find((m) => text(m).includes(subject)) ?? "");
+ok(/Inbox\s*\d+\s*unread/.test(text(mine.html)), "the header shows unread inbox messages");
+let inbox = await get("/inbox", maya.cookie);
+let msg = inboxMessage(inbox.html, `Changes requested: "${a.title}" (v1)`);
+ok(msg.includes("Remove the guarantee.") && msg.includes("☐") && msg.includes("New"), "inbox: the changes-requested email has the note and a checklist");
+inbox = await get("/inbox", maya.cookie);
+ok(!inboxMessage(inbox.html, `Changes requested: "${a.title}" (v1)`).includes("New"), "inbox: messages are marked read once seen");
+ok(!text((await get("/inbox", jordan.cookie)).html).includes(`Changes requested: "${a.title}`), "inbox: another persona can't see it");
 let assetPage = await get(a.path, maya.cookie);
 ok(text(assetPage.html).includes("Remove the guarantee."), "submitter sees the reviewer's note");
 await post(a.path, [...formFields(assetPage.html, "Re-run check"), ["content", `${S1} ${S2} Approval is subject to credit review. ${S3}`]], maya.cookie);
@@ -115,12 +124,14 @@ ok(text(assetPage.html).includes("v2"), "the edit after changes requested create
 await post(a.path, formFields(assetPage.html, "Submit for review"), maya.cookie);
 
 // 4. Reviewer approves v2; new sentences become precedents
+ok(inboxMessage((await get("/inbox", jordan.cookie)).html, `Resubmitted: "${a.title}" (v2)`).includes("unchanged since v1"), "inbox: the reviewer who asked for changes is told about the resubmission");
 review = await get(`/review/${a.id}`, jordan.cookie);
 ok(/unchanged since v1 \(3\)/.test(text(review.html)), "v2 marks the 3 sentences unchanged since v1");
 r = await post(`/review/${a.id}`, [...formFields(review.html, 'value="approved"'), ["decision", "approved"]], jordan.cookie);
 ok(r.location?.includes(`/queue?decided=${a.id}`), "v2 approved");
 assetPage = await get(a.path, maya.cookie);
 ok(text(assetPage.html).includes("Approved by Jordan Lee"), "submitter sees the approval");
+ok(inboxMessage((await get("/inbox", maya.cookie)).html, `Approved: "${a.title}" (v2)`).includes("added to the approved library"), "inbox: the approval email counts the new precedents");
 
 // 5. A variant with one new sentence: only that sentence needs review
 const b = await createAndSubmit(maya.cookie, `E2E variant ${RUN}`, `${S1} ${S2} Now with autopay discounts, ref ${RUN}. ${S3}`);

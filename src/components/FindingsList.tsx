@@ -1,10 +1,9 @@
 import { FIXED_RULES } from "@/rules";
-import { IMAGE_TEXT_MISMATCH } from "@/rules/image-text";
 import { LLM_RULES } from "@/rules/llm-rules";
 import type { ReactNode } from "react";
+import { ruleTitle } from "@/lib/emails";
 import { cx, SeverityBadge } from "./ui";
 
-const RULE_TITLES = new Map<string, string>([...FIXED_RULES, ...LLM_RULES, IMAGE_TEXT_MISMATCH].map((r) => [r.id, r.title]));
 
 // "High" / "Medium" reads better than a percentage next to "unverified".
 const confidenceLabel = (c: number) => (c >= 0.85 ? "high confidence" : "medium confidence");
@@ -43,7 +42,7 @@ export function FindingsList({
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-xs font-semibold text-slate-500">[{f.n}]</span>
             <SeverityBadge severity={f.severity} />
-            <span className="text-sm font-medium text-slate-900">{RULE_TITLES.get(f.ruleId) ?? f.ruleId}</span>
+            <span className="text-sm font-medium text-slate-900">{ruleTitle(f.ruleId)}</span>
             {showRuleIds && <span className="font-mono text-[11px] text-slate-500">{f.ruleId}</span>}
             {f.spanStart === null && <span className="text-xs text-slate-500">· whole asset</span>}
             {f.source === "llm" && (

@@ -15,5 +15,5 @@ export function proxy(request: NextRequest) {
 export const config = {
   // Pages and the persona-protected API routes. /api/demo/reset is left out on
   // purpose: it's called with a bearer token, not a persona cookie.
-  matcher: ["/assets/:path*", "/submit", "/queue", "/review/:path*", "/precedents", "/api/versions/:path*", "/api/export/:path*"],
+  matcher: ["/assets/:path*", "/submit", "/queue", "/review/:path*", "/precedents", "/inbox", "/api/versions/:path*", "/api/export/:path*"],
 };

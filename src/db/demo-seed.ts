@@ -6,7 +6,7 @@
 // At the end the seed checks the scenarios came out as intended and throws if not.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { eq, sql } from "drizzle-orm";
+import { eq, lt, sql } from "drizzle-orm";
 import { RATE_SHEET_VERSION, type Channel, type Product } from "@/config/products";
 import { assessVersions } from "@/lib/assessment";
 import { channelGroupOf, contentHash, matchClaims, precedentEligibility, sequenceHash, type PrecedentIndex } from "@/lib/claims";
@@ -18,7 +18,8 @@ import { imageTextFindings } from "@/rules/image-text";
 import type { LlmFinding } from "@/lib/llm/schema";
 import type { Db, Tx } from "./client";
 import { DEMO_USERS } from "./demo-users";
-import { assets, auditEvents, checkRuns, claims, decisions, findings, precedents, reviewOpens, users, versions } from "./schema";
+import { assets, auditEvents, checkRuns, claims, decisions, findings, notifications, precedents, reviewOpens, users, versions } from "./schema";
+import { notifyDecision, notifyResubmitted } from "@/lib/notifications";
 
 const SEED_MODEL = "gemini-3.5-flash-lite (seeded fixture)";
 
@@ -386,7 +387,7 @@ async function seedInto(db: Tx): Promise<{ assets: number; precedents: number; a
 
   // A clean slate. TRUNCATE needs the table owner; the row-level append-only
   // trigger doesn't apply to TRUNCATE (documented in the README).
-  await db.execute(sql`TRUNCATE audit_events, review_opens, decisions, findings, claims, check_runs, precedents, versions, assets, users, rate_limits RESTART IDENTITY CASCADE`);
+  await db.execute(sql`TRUNCATE audit_events, notifications, review_opens, decisions, findings, claims, check_runs, precedents, versions, assets, users, rate_limits RESTART IDENTITY CASCADE`);
 
   const userRows = await db
     .insert(users)
@@ -492,7 +493,7 @@ async function seedInto(db: Tx): Promise<{ assets: number; precedents: number; a
                 confidence,
               })),
             )
-            .returning({ id: findings.id, ruleId: findings.ruleId, spanStart: findings.spanStart, spanEnd: findings.spanEnd })
+            .returning({ id: findings.id, ruleId: findings.ruleId, spanStart: findings.spanStart, spanEnd: findings.spanEnd, quote: findings.quote, suggestedFix: findings.suggestedFix })
         : [];
       // Seeded AI results are finished fixtures: loading the demo never calls a model.
       await db.insert(checkRuns).values({ versionId: version.id, llmStatus: "ok", model: SEED_MODEL, promptVersion: PROMPT_VERSION, latencyMs: 0, createdAt: checkedAt });
@@ -502,6 +503,7 @@ async function seedInto(db: Tx): Promise<{ assets: number; precedents: number; a
       status = "in_review";
       lastSubmittedAt = submittedAt;
       await audit(submittedAt, asset.id, submitter, "submitted", { versionNo, seeded: true });
+      if (versionNo > 1) await notifyResubmitted(db, { asset: { id: asset.id, title: spec.title }, versionNo, submitterName: spec.by, at: submittedAt });
 
       const d = v.decision;
       if (!d) continue;
@@ -557,6 +559,16 @@ async function seedInto(db: Tx): Promise<{ assets: number; precedents: number; a
           stored++;
         }
       }
+      await notifyDecision(db, {
+        asset: { id: asset.id, title: spec.title, submitterId: submitter },
+        versionNo,
+        reviewerName: d.by,
+        decision: d.decision,
+        note: d.note ?? null,
+        findings: insertedFindings.map((f) => ({ ...f, reviewerStatus: d.accept?.includes(f.ruleId) ? "accepted" : "dismissed" })),
+        precedentsCreated: stored,
+        at: decidedAt,
+      });
       await audit(decidedAt, asset.id, reviewer, d.decision, { versionNo, contentHash: contentHash(v.text, v.image), note: d.note ?? null, precedentsCreated: stored, seeded: true });
     }
 
@@ -571,6 +583,9 @@ async function seedInto(db: Tx): Promise<{ assets: number; precedents: number; a
       })
       .where(eq(assets.id, asset.id));
   }
+
+  // Older messages were read long ago; the last day's are still new.
+  await db.update(notifications).set({ readAt: sql`created_at + interval '1 hour'` }).where(lt(notifications.createdAt, hoursAgo(24)));
 
   // Store each asset's risk level and Fast lane, computed the way the app does.
   const allVersions = await db.select({ id: versions.id, assetId: versions.assetId, versionNo: versions.versionNo }).from(versions);

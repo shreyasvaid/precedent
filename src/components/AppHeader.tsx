@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { unreadCount } from "@/lib/notifications";
 import { getCurrentUser } from "@/lib/session";
 
 export async function AppHeader() {
@@ -15,6 +16,7 @@ export async function AppHeader() {
             { href: "/precedents", label: "Precedents" },
           ]
         : [];
+  const unread = user ? await unreadCount(user.id) : 0;
   return (
     <header className="border-b border-slate-200 bg-white">
       <div className="mx-auto flex h-12 max-w-6xl items-center gap-6 px-6">
@@ -27,6 +29,17 @@ export async function AppHeader() {
               {l.label}
             </Link>
           ))}
+          {user && (
+            <Link href="/inbox" className="hover:text-slate-900">
+              Inbox
+              {unread > 0 && (
+                <span className="ml-1 rounded-full bg-teal-700 px-1.5 py-0.5 text-[10px] font-semibold text-white">
+                  {unread}
+                  <span className="sr-only"> unread</span>
+                </span>
+              )}
+            </Link>
+          )}
         </nav>
         <div className="ml-auto text-xs text-slate-500">
           {user ? (

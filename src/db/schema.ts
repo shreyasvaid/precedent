@@ -248,6 +248,29 @@ export const auditEvents = pgTable(
   (t) => [index().on(t.assetId)],
 );
 
+// Notifications: what would be emailed. The demo has no mail provider, so each
+// persona reads them in an in-app inbox; production would send the same rows
+// through an email or Slack provider.
+export const NOTIFICATION_KINDS = ["changes_requested", "approved", "resubmitted"] as const;
+export const notifications = pgTable(
+  "notifications",
+  {
+    id: id(),
+    recipientId: integer()
+      .notNull()
+      .references(() => users.id),
+    assetId: integer()
+      .notNull()
+      .references(() => assets.id),
+    kind: text({ enum: NOTIFICATION_KINDS }).notNull(),
+    subject: text().notNull(),
+    body: text().notNull(),
+    createdAt: createdAt(),
+    readAt: timestamp({ withTimezone: true }),
+  },
+  (t) => [index().on(t.recipientId, t.createdAt)],
+);
+
 export const llmCache = pgTable("llm_cache", {
   key: text().primaryKey(),
   response: jsonb().notNull(),

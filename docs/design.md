@@ -75,6 +75,7 @@
 | `decisions` | Approve / request changes, bound to a version and its `content_hash` |
 | `precedents` | Approved sentences with provenance: from a decision (source asset and decision) or an import (`import_note`), approver, and revocation |
 | `audit_events` | Append-only, hash-chained event log (`prev_hash`, `hash`, `chained_at`) |
+| `notifications` | The emails Precedent would send (decision → submitter, resubmission → the reviewer who asked for changes), written in the same transaction as the event. The demo shows them in an in-app inbox; production would hand the same rows to an email or Slack provider |
 | `llm_cache` | Validated AI responses keyed by a hash of the exact prompt and model |
 | `rate_limits` | Fixed-window counters for AI calls |
 
@@ -88,6 +89,7 @@
 - Unique index on `decisions.version_id`: one decision per submitted version. Unique index on `review_opens(version_id, reviewer_id)`: only the first open is kept. Migration `0003` deleted earlier duplicate opens before adding it.
 - `versions.sequence_hash`: fingerprint of a version's sentences in order. Fast lane requires it to equal an approved version's.
 - `check_runs.prompt_version` stores the fixed-rule engine version (`fixed-rules-1`) when a check is saved, and the AI prompt version (`llm-1`) once the AI pass finishes.
+- `notifications`: added to replace the email part of the old process (see the table above).
 - `versions.image_text`: the text read from an uploaded image, kept so every re-check can compare against it without another model call.
 
 ### Metrics
