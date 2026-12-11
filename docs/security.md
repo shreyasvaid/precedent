@@ -57,11 +57,11 @@ Real authentication is out of scope. This document says what the build enforces 
 - Phrase rules tolerate punctuation splits.
 - Affiliates never get Fast lane.
 - Sentence fragments, sentences with a footnote marker or any finding, sentences in special Unicode forms, and every sentence in an asset with a `HIDDEN_TEXT` finding can never become precedents.
-- The structural controls for the AI pass (add-only, its silence never routes anything, only humans approve) are described under [AI design](design.md#ai-design).
+- The structural controls for the AI pass (add-only, its silence never routes anything, only humans approve) are described under [AI design](/docs/design.md#ai-design).
 
 **Accepted risks in this build**
 - No real authentication.
 - **Shared demo state:** every visitor uses one database. Visitors can create assets, approve them, create precedents and revoke them, and those changes are visible to everyone until the demo is reset: nightly by Vercel Schedules, or by the owner (`POST /api/demo/reset` with `DEMO_RESET_TOKEN`; the schedule sends `CRON_SECRET`; either is compared in constant time, and secrets shorter than 16 characters are never accepted). The scheduled job calls a public route rather than a private scheduled function because the owner needs the same route by hand; it's protected the same way either way. The e2e scripts run against a separate test branch.
-- AI calls are rate-limited and budgeted (see [AI design](design.md#ai-design)), but creating assets is not: anyone can add assets to the shared demo database. There is no URL fetching, so there is no SSRF surface.
+- AI calls are rate-limited and budgeted (see [AI design](/docs/design.md#ai-design)), but creating assets is not: anyone can add assets to the shared demo database. There is no URL fetching, so there is no SSRF surface.
 - A cross-origin server-action POST is blocked by Next's Origin check, but answered with a 500 rather than a 403.
 
