@@ -80,6 +80,9 @@ export const versions = pgTable(
     imageData: bytea(),
     imageMime: text(),
     textSource: text({ enum: TEXT_SOURCES }).notNull().default("pasted"),
+    // Fingerprint of the version's sentences in order (see sequenceHash). Fast lane
+    // requires it to equal the fingerprint of an approved version.
+    sequenceHash: text(),
     // Null while the submitter is still editing; set when sent for review.
     // A submitted version is frozen: edits after "request changes" create a new one.
     submittedAt: timestamp({ withTimezone: true }),
@@ -143,37 +146,47 @@ export const checkRuns = pgTable("check_runs", {
   createdAt: createdAt(),
 });
 
-// One row each time a reviewer opens an item; feeds "minutes to decision".
-export const reviewOpens = pgTable("review_opens", {
-  id: id(),
-  assetId: integer()
-    .notNull()
-    .references(() => assets.id),
-  versionId: integer()
-    .notNull()
-    .references(() => versions.id),
-  reviewerId: integer()
-    .notNull()
-    .references(() => users.id),
-  openedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
-});
+// When a reviewer first opened a version; feeds "minutes to decision".
+export const reviewOpens = pgTable(
+  "review_opens",
+  {
+    id: id(),
+    assetId: integer()
+      .notNull()
+      .references(() => assets.id),
+    versionId: integer()
+      .notNull()
+      .references(() => versions.id),
+    reviewerId: integer()
+      .notNull()
+      .references(() => users.id),
+    openedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  },
+  // Only the first open per reviewer per version is kept.
+  (t) => [uniqueIndex().on(t.versionId, t.reviewerId)],
+);
 
-export const decisions = pgTable("decisions", {
-  id: id(),
-  assetId: integer()
-    .notNull()
-    .references(() => assets.id),
-  versionId: integer()
-    .notNull()
-    .references(() => versions.id),
-  contentHash: text().notNull(),
-  reviewerId: integer()
-    .notNull()
-    .references(() => users.id),
-  decision: text({ enum: DECISIONS }).notNull(),
-  note: text(),
-  createdAt: createdAt(),
-});
+export const decisions = pgTable(
+  "decisions",
+  {
+    id: id(),
+    assetId: integer()
+      .notNull()
+      .references(() => assets.id),
+    versionId: integer()
+      .notNull()
+      .references(() => versions.id),
+    contentHash: text().notNull(),
+    reviewerId: integer()
+      .notNull()
+      .references(() => users.id),
+    decision: text({ enum: DECISIONS }).notNull(),
+    note: text(),
+    createdAt: createdAt(),
+  },
+  // A submitted version gets exactly one decision; resubmitting creates a new version.
+  (t) => [uniqueIndex().on(t.versionId), index().on(t.assetId)],
+);
 
 export const precedents = pgTable(
   "precedents",

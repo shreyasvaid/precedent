@@ -1,22 +1,54 @@
 // Reading and writing assets, versions and check results.
-import { and, asc, desc, eq, inArray, ne } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, ne } from "drizzle-orm";
 import { getDb } from "@/db/client";
-import { assets, checkRuns, claims, decisions, findings, users, versions } from "@/db/schema";
+import { assets, checkRuns, claims, decisions, findings, precedents, users, versions } from "@/db/schema";
+import { assessVersions } from "@/lib/assessment";
+import { sequenceHash } from "@/lib/claims";
 import type { PreflightResult } from "@/lib/preflight";
 import { overlaps } from "@/lib/preflight";
-import { computeRisk } from "@/lib/risk";
 import { ENGINE_VERSION } from "@/rules";
 
 type Db = ReturnType<typeof getDb>;
-type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
+export type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
+
+// Lock the asset row for the rest of the transaction. Every state change goes
+// through this, so concurrent requests (double clicks, two reviewers) run one
+// after another and each re-checks the state the previous one left behind.
+export async function lockAsset(tx: Tx, assetId: number) {
+  const [asset] = await tx.select().from(assets).where(eq(assets.id, assetId)).for("update");
+  return asset ?? null;
+}
+
+// Thrown inside a transaction to roll it back; the action turns it into a redirect.
+export class ActionError extends Error {
+  constructor(public code: string) {
+    super(code);
+  }
+}
 
 // Replace a not-yet-submitted version's claims and findings with a fresh check.
 export async function saveCheck(tx: Tx, versionId: number, result: PreflightResult) {
+  // The precedent index was loaded before this transaction; a precedent revoked
+  // in between must not count as a match.
+  const referenced = [...new Set(result.claims.flatMap((c) => (c.precedent ? [c.precedent.id] : [])))];
+  const live = referenced.length
+    ? new Set(
+        (
+          await tx
+            .select({ id: precedents.id })
+            .from(precedents)
+            .where(and(inArray(precedents.id, referenced), isNull(precedents.revokedAt)))
+        ).map((p) => p.id),
+      )
+    : new Set<number>();
+  const checkedClaims = result.claims.map((c) =>
+    c.precedent && !live.has(c.precedent.id) ? { ...c, match: "new" as const, precedent: null } : c,
+  );
   await tx.delete(claims).where(eq(claims.versionId, versionId));
   await tx.delete(findings).where(eq(findings.versionId, versionId));
-  if (result.claims.length) {
+  if (checkedClaims.length) {
     await tx.insert(claims).values(
-      result.claims.map((c) => ({
+      checkedClaims.map((c) => ({
         versionId,
         idx: c.idx,
         spanStart: c.start,
@@ -44,6 +76,10 @@ export async function saveCheck(tx: Tx, versionId: number, result: PreflightResu
       })),
     );
   }
+  await tx
+    .update(versions)
+    .set({ sequenceHash: sequenceHash(result.claims.map((c) => c.exactHash)) })
+    .where(eq(versions.id, versionId));
   await tx.insert(checkRuns).values({ versionId, llmStatus: "skipped", model: null, promptVersion: ENGINE_VERSION });
 }
 
@@ -57,25 +93,17 @@ export async function latestVersion(db: Db | Tx, assetId: number) {
   return version ?? null;
 }
 
-// Recalculate risk level and Fast lane from the latest version. Called after
-// every change so the stored values never go stale.
+// Store the latest version's risk level and Fast lane on the asset (a snapshot;
+// pages compute it live with assessVersions). Called after every change.
 export async function recomputeAsset(tx: Tx, assetId: number) {
-  const [asset] = await tx.select().from(assets).where(eq(assets.id, assetId));
   const version = await latestVersion(tx, assetId);
-  if (!asset || !version) return;
-  const [submitter] = await tx.select().from(users).where(eq(users.id, asset.submitterId));
-  const live = await tx
-    .select({ ruleId: findings.ruleId, severity: findings.severity })
-    .from(findings)
-    .where(and(eq(findings.versionId, version.id), ne(findings.reviewerStatus, "dismissed")));
-  const claimRows = await tx.select({ match: claims.match }).from(claims).where(eq(claims.versionId, version.id));
-  const { riskLevel, fastLane } = computeRisk({
-    product: asset.product,
-    isAffiliate: submitter?.submitterType === "affiliate_manager" || asset.channel === "affiliate_page",
-    openFindings: live,
-    claimMatches: claimRows.map((c) => c.match),
-  });
-  await tx.update(assets).set({ riskLevel, fastLane, updatedAt: new Date() }).where(eq(assets.id, assetId));
+  if (!version) return;
+  const assessment = (await assessVersions(tx, [version.id])).get(version.id);
+  if (!assessment) return;
+  await tx
+    .update(assets)
+    .set({ riskLevel: assessment.riskLevel, fastLane: assessment.fastLane, updatedAt: new Date() })
+    .where(eq(assets.id, assetId));
 }
 
 export async function getAssetDetail(assetId: number) {
@@ -96,7 +124,7 @@ export async function getAssetDetail(assetId: number) {
     .where(eq(versions.assetId, assetId))
     .orderBy(asc(versions.versionNo));
   const current = allVersions.at(-1)!;
-  const [claimRows, findingRows, decisionRows, [submitter]] = await Promise.all([
+  const [claimRows, findingRows, decisionRows, [submitter], assessments] = await Promise.all([
     db.select().from(claims).where(eq(claims.versionId, current.id)).orderBy(asc(claims.idx)),
     db.select().from(findings).where(eq(findings.versionId, current.id)).orderBy(asc(findings.id)),
     db
@@ -106,8 +134,24 @@ export async function getAssetDetail(assetId: number) {
       .where(eq(decisions.assetId, assetId))
       .orderBy(desc(decisions.createdAt)),
     db.select().from(users).where(eq(users.id, asset.submitterId)),
+    assessVersions(db, [current.id]),
   ]);
-  return { asset, versions: allVersions, current, claims: claimRows, findings: findingRows, decisions: decisionRows, submitter };
+  // Effective matches: a sentence whose precedent was revoked shows as new.
+  const assessment = assessments.get(current.id)!;
+  const effective = new Map(assessment.claims.map((c) => [c.id, c.match]));
+  const shownClaims = claimRows.map((c) => ({ ...c, match: effective.get(c.id) ?? c.match }));
+  // After "request changes", the accepted findings from that round stay visible
+  // to the submitter as a checklist, even once they start editing a new version.
+  const lastRequest = decisionRows.find((d) => d.decision.decision === "changes_requested");
+  const checklist =
+    lastRequest && lastRequest.decision.versionId !== current.id
+      ? await db
+          .select()
+          .from(findings)
+          .where(and(eq(findings.versionId, lastRequest.decision.versionId), eq(findings.reviewerStatus, "accepted")))
+          .orderBy(asc(findings.id))
+      : [];
+  return { asset, versions: allVersions, current, claims: shownClaims, findings: findingRows, decisions: decisionRows, submitter, checklist, assessment };
 }
 
 export type AssetDetail = NonNullable<Awaited<ReturnType<typeof getAssetDetail>>>;

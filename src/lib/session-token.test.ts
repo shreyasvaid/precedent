@@ -16,4 +16,12 @@ describe("persona cookie", () => {
     expect(decodeSession("abc", "secret")).toBeNull();
     expect(decodeSession(undefined, "secret")).toBeNull();
   });
+
+  it("rejects loosely-shaped cookies that carry a valid signature", () => {
+    const good = encodeSession(3, "secret");
+    const [, sig] = good.split(".");
+    for (const bad of [`${good}zz`, `1e0.${sig}`, `${good}.x`, ` ${good}`, `03.${sig}x`]) {
+      expect(decodeSession(bad, "secret")).toBeNull();
+    }
+  });
 });

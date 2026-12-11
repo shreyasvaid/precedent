@@ -11,10 +11,12 @@ export function encodeSession(userId: number, secret: string): string {
 }
 
 export function decodeSession(value: string | undefined, secret: string): number | null {
-  if (!value) return null;
-  const [idPart, signature] = value.split(".");
+  // Strict shape: "<digits>.<64 hex chars>", nothing else.
+  const match = value ? /^(\d{1,10})\.([0-9a-f]{64})$/.exec(value) : null;
+  if (!match) return null;
+  const [, idPart, signature] = match;
   const userId = Number(idPart);
-  if (!Number.isInteger(userId) || userId <= 0 || !signature) return null;
+  if (userId <= 0) return null;
   const expected = Buffer.from(sign(userId, secret), "hex");
   const given = Buffer.from(signature, "hex");
   if (given.length !== expected.length || !timingSafeEqual(given, expected)) return null;

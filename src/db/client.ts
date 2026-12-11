@@ -12,7 +12,11 @@ function createDb() {
   if (!connectionString) {
     throw new Error("DATABASE_URL is not set");
   }
-  return drizzle({ client: new Pool({ connectionString }), schema, casing: "snake_case" });
+  const pool = new Pool({ connectionString, idleTimeoutMillis: 10_000 });
+  // A dropped idle connection (e.g. while a serverless instance is frozen) emits
+  // an error on the pool; without a listener that would crash the process.
+  pool.on("error", (err: Error) => console.error("Postgres pool error:", err.message));
+  return drizzle({ client: pool, schema, casing: "snake_case" });
 }
 
 let instance: ReturnType<typeof createDb> | undefined;

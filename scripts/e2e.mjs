@@ -28,17 +28,23 @@ function formFields(html, marker) {
 async function post(path, fields, c = cookie) {
   const fd = new FormData();
   for (const [k, v] of Object.entries(fields)) fd.append(k, v);
-  const r = await fetch(BASE + path, { method: "POST", body: fd, headers: { cookie: c }, redirect: "manual" });
+  const r = await fetch(BASE + path, { method: "POST", body: fd, headers: { cookie: c, origin: BASE }, redirect: "manual" });
   const set = r.headers.get("set-cookie");
   return { status: r.status, location: r.headers.get("location"), set, html: await r.text() };
 }
 
 const ok = (cond, label) => { console.log((cond ? "PASS " : "FAIL ") + label); if (!cond) process.exitCode = 1; };
-const text = (html) => decode(html.replace(/<!-- -->/g, "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " "));
+const text = (html) => decode(html.replace(/<script[\s\S]*?<\/script>/g, " ").replace(/<!-- -->/g, "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " "));
+const RUN = Date.now().toString(36); // unique titles per run, so old runs can't satisfy checks
+// Persona ids are looked up by name on the picker, not hardcoded.
+const personaId = (html, name) => [...html.matchAll(/<form[\s\S]*?<\/form>/g)].map((m) => m[0]).find((f) => f.includes(name)).match(/name="userId" value="(\d+)"/)[1];
 
 // 1. Pick persona Maya (in-house marketer, id 1)
 const home = await get("/", "");
-let r = await post("/", { ...formFields(home.html, 'name="userId" value="1"'), userId: "1" }, "");
+const MAYA = personaId(home.html, "Maya Chen");
+const JORDAN = personaId(home.html, "Jordan Lee");
+const DIEGO = personaId(home.html, "Diego Alvarez");
+let r = await post("/", { ...formFields(home.html, `name="userId" value="${MAYA}"`), userId: MAYA }, "");
 ok(r.status === 303 && r.location?.endsWith("/assets") && r.set?.includes("precedent_persona="), "choose persona redirects to /assets and sets a cookie");
 ok(/HttpOnly/i.test(r.set ?? "") && /SameSite=lax/i.test(r.set ?? ""), "cookie is HttpOnly and SameSite=Lax");
 cookie = r.set.split(";")[0];
@@ -49,7 +55,7 @@ ok(submit.status === 200 && text(submit.html).includes("New submission"), "submi
 const flawed = "Get up to $40,000 with payments as low as $199/month! Guaranteed approval.\nApply today at clearpath.example.";
 r = await post("/submit", {
   ...formFields(submit.html, "Run pre-flight check"),
-  title: "E2E flawed email", product: "personal_loan", channel: "email", content: flawed,
+  title: `E2E flawed email ${RUN}`, product: "personal_loan", channel: "email", content: flawed,
 });
 ok(r.status === 303 && /\/assets\/\d+$/.test(r.location ?? ""), "creating an asset redirects to its page");
 const assetPath = new URL(r.location, BASE).pathname;
@@ -78,11 +84,11 @@ ok(t.includes("In review") && t.includes("With compliance for review") && !t.inc
 
 // 5. Access control
 const list = await get("/assets");
-ok(text(list.html).includes("E2E flawed email"), "My submissions lists the asset");
-const reviewerCookie = (await post("/", { ...formFields(home.html, 'name="userId" value="4"'), userId: "4" }, "")).set.split(";")[0];
+ok(text(list.html).includes(`E2E flawed email ${RUN}`), "My submissions lists the asset");
+const reviewerCookie = (await post("/", { ...formFields(home.html, `name="userId" value="${JORDAN}"`), userId: JORDAN }, "")).set.split(";")[0];
 let res = await get(assetPath, reviewerCookie);
 ok(/NEXT_REDIRECT;replace;\/;307/.test(res.html) && !res.html.includes("$40,000"), "a reviewer is redirected away from the submitter page, nothing leaked");
-const diegoCookie = (await post("/", { ...formFields(home.html, 'name="userId" value="2"'), userId: "2" }, "")).set.split(";")[0];
+const diegoCookie = (await post("/", { ...formFields(home.html, `name="userId" value="${DIEGO}"`), userId: DIEGO }, "")).set.split(";")[0];
 res = await get(assetPath, diegoCookie);
 ok(/NEXT_HTTP_ERROR_FALLBACK;404/.test(res.html) && !res.html.includes("$40,000"), "another submitter gets the 404 page for someone else's asset, nothing leaked");
 const forged = cookie.replace(/=(\d+)\./, "=2.");

@@ -9,11 +9,13 @@ import { AssetMeta, button, StatusBadge, timeAgo } from "@/components/ui";
 import { getDb } from "@/db/client";
 import { assets } from "@/db/schema";
 import { getAssetDetail } from "@/lib/assets";
+import { parseId } from "@/lib/ids";
 import { requireUser } from "@/lib/session";
 
 export default async function AssetPage({ params }: PageProps<"/assets/[id]">) {
   const user = await requireUser("submitter");
-  const detail = await getAssetDetail(Number((await params).id));
+  const assetId = parseId((await params).id);
+  const detail = assetId ? await getAssetDetail(assetId) : null;
   // Submitters only ever see their own assets.
   if (!detail || detail.asset.submitterId !== user.id) notFound();
   const { asset, current, claims, decisions } = detail;
@@ -66,7 +68,23 @@ export default async function AssetPage({ params }: PageProps<"/assets/[id]">) {
             {lastDecision.reviewerName} requested changes {timeAgo(lastDecision.decision.createdAt)}
           </p>
           {lastDecision.decision.note && <p className="mt-1 text-amber-900">{lastDecision.decision.note}</p>}
-          <p className="mt-1 text-xs text-amber-800">Edit the copy below and re-run the check, then submit again.</p>
+          {detail.checklist.length > 0 && (
+            <ul className="mt-2 space-y-1">
+              {detail.checklist.map((f) => (
+                <li key={f.id} className="flex gap-2 text-amber-900">
+                  <span aria-hidden>☐</span>
+                  <span>
+                    {f.quote ? <>&ldquo;{f.quote}&rdquo;: </> : null}
+                    {f.explanation}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+          <p className="mt-2 text-xs text-amber-800">
+            Edit the copy below and re-run the check. That creates a new version you can submit; the previous version can&apos;t
+            be resubmitted unchanged.
+          </p>
         </div>
       )}
       {asset.status === "in_review" && (

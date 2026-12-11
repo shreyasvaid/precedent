@@ -161,7 +161,7 @@ describe("PROHIBITED_GUARANTEE", () => {
 
 describe("HIDDEN_TEXT", () => {
   it("flags zero-width characters", () => {
-    const f = only(run("Guaran​teed approval"), "HIDDEN_TEXT");
+    const f = only(run("Guaran\u200Bteed approval"), "HIDDEN_TEXT");
     expect(f).toHaveLength(1);
     expect(f[0].start).toBe(6);
   });

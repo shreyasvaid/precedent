@@ -1,12 +1,20 @@
 // Channel and product disclosure rules. Most are "missing X" checks, reported as
 // document-level findings because there's no single sentence to point at.
 import { COMPANY, RATE_SHEET } from "@/config/products";
-import { documentFinding, findAll, spanFinding } from "./helpers";
+import { documentFinding, findAll, isNegated, spanFinding } from "./helpers";
 import type { Rule, RuleFinding } from "./types";
 
-const UNSUBSCRIBE = /\bunsubscribe\b|\bopt[\s-]?out\b|\bmanage (?:your )?(?:email )?preferences\b/i;
+// True if the pattern appears at least once without a negation right before it
+// ("You cannot opt out", "This post is not sponsored" don't count).
+function presentAndNotNegated(text: string, pattern: RegExp): boolean {
+  return findAll(text, pattern).some((hit) => !isNegated(text, hit.start) && !/\b(?:never|not)\s+$/i.test(text.slice(Math.max(0, hit.start - 8), hit.start)));
+}
+
+const UNSUBSCRIBE = /\bunsubscribe\b|\bopt[\s-]?out\b|\bmanage (?:your )?(?:email )?preferences\b|\bstop receiving\b/gi;
+// A US street address ending in a state (code or full name) and ZIP, or a PO box.
+// The address may span lines, as email footers usually do.
 const POSTAL_ADDRESS =
-  /\b\d+\s+[A-Za-z0-9 .]+?\b(?:St|Street|Ave|Avenue|Rd|Road|Blvd|Boulevard|Dr|Drive|Ln|Lane|Way|Pkwy)\b\.?[^\n]{0,60}?\b[A-Z]{2}\s+\d{5}\b|\bP\.?\s?O\.?\s+Box\s+\d+/;
+  /\b\d+\s+[A-Za-z0-9 .]+?\b(?:St|Street|Ave|Avenue|Rd|Road|Blvd|Boulevard|Dr|Drive|Ln|Lane|Way|Pkwy)\b\.?[\s\S]{0,80}?\b(?:[A-Z]{2}|[A-Z][a-z]+(?:\s[A-Z][a-z]+)?)\s+\d{5}(?:-\d{4})?\b|\bP\.?\s?O\.?\s+Box\s+\d+/;
 
 export const canSpamEmail: Rule = {
   id: "CANSPAM_EMAIL",
@@ -17,7 +25,7 @@ export const canSpamEmail: Rule = {
   appliesTo: (ctx) => ctx.channel === "email",
   check(ctx) {
     const findings: RuleFinding[] = [];
-    if (!UNSUBSCRIBE.test(ctx.text)) {
+    if (!presentAndNotNegated(ctx.text, UNSUBSCRIBE)) {
       findings.push(documentFinding(this, "No unsubscribe mechanism found.", 'Add an unsubscribe link, e.g. "Unsubscribe from these emails."'));
     }
     if (!POSTAL_ADDRESS.test(ctx.text)) {
@@ -39,15 +47,28 @@ export const smsOptOut: Rule = {
     if (!new RegExp(COMPANY.shortName, "i").test(ctx.text)) {
       findings.push(documentFinding(this, "The message doesn't identify ClearPath.", 'Start with the brand, e.g. "ClearPath: ..."'));
     }
-    if (!/\b(?:reply|text)\s+stop\b|\bstop\s+to\s+(?:opt[\s-]?out|unsubscribe|end|cancel|quit)\b/i.test(ctx.text)) {
+    if (!/\b(?:reply|text|txt)\s+stop\b|\bstop\s+to\s+(?:opt[\s-]?out|unsubscribe|end|cancel|quit)\b/i.test(ctx.text)) {
       findings.push(documentFinding(this, "No opt-out instructions.", 'Add "Reply STOP to opt out."'));
     }
     return findings;
   },
 };
 
-const DISCLOSURE =
-  /advertiser disclosure|we (?:may )?(?:receive|earn|get) (?:a )?(?:compensation|commission)|we may be compensated|\bcompensated by\b|paid (?:partnership|advertisement)|\bsponsored\b|#ad\b|affiliate (?:link|disclosure)/i;
+const DISCLOSURE = new RegExp(
+  [
+    String.raw`advertiser disclosure`,
+    String.raw`we (?:may )?(?:receive|earn|get|make) (?:a )?(?:compensation|commission|fee|money)`,
+    String.raw`we(?:'re|’re| are)? (?:may be )?(?:compensated|paid)\b`,
+    String.raw`\bcompensates? us\b`,
+    String.raw`\bcompensated by\b`,
+    String.raw`paid (?:partnership|advertisement|promotion)`,
+    String.raw`\bsponsored\b`,
+    String.raw`#ad\b`,
+    String.raw`^\s*ad\b`,
+    String.raw`affiliate (?:link|disclosure)`,
+  ].join("|"),
+  "gim",
+);
 
 export const affiliateDisclosure: Rule = {
   id: "AFFILIATE_DISCLOSURE",
@@ -58,7 +79,7 @@ export const affiliateDisclosure: Rule = {
     'Content from an affiliate must disclose the material connection (e.g. "Advertiser disclosure", "We may be compensated", "#ad").',
   appliesTo: (ctx) => ctx.submitterType === "affiliate_manager" || ctx.channel === "affiliate_page",
   check(ctx) {
-    if (DISCLOSURE.test(ctx.text)) return [];
+    if (presentAndNotNegated(ctx.text, DISCLOSURE)) return [];
     return [
       documentFinding(
         this,
@@ -82,7 +103,7 @@ export const mortgageNmls: Rule = {
     if (!/clearpath financial/i.test(ctx.text)) {
       findings.push(documentFinding(this, "Company name not stated.", `Include "${COMPANY.legalName}".`));
     }
-    const mentions = findAll(ctx.text, /\bNMLS\b\s*(?:ID|#|No\.?)?\s*:?\s*#?\s*(\d+)?/gi);
+    const mentions = findAll(ctx.text, /\bNMLS\b\s*(?:Unique\s+Identifier|ID|#|No\.?)?\s*:?\s*#?\s*(\d+)?/gi);
     if (mentions.length === 0) {
       findings.push(documentFinding(this, "NMLS ID not stated.", `Add "NMLS #${nmlsId}".`));
     }

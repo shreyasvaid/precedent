@@ -1,12 +1,110 @@
+import Link from "next/link";
+import { AssetMeta, cx, RiskLabel, timeAgo } from "@/components/ui";
+import { parseId } from "@/lib/ids";
+import { listQueue, queueMetrics } from "@/lib/queue";
 import { requireUser } from "@/lib/session";
 
-// Placeholder until M3 builds the prioritized queue.
-export default async function QueuePage() {
+function pct(value: number | null) {
+  return value === null ? "—" : `${Math.round(value * 100)}%`;
+}
+
+export default async function QueuePage({ searchParams }: PageProps<"/queue">) {
   await requireUser("reviewer");
+  const [items, metrics, params] = await Promise.all([listQueue(), queueMetrics(), searchParams]);
+  // Only a numeric id is ever shown, so a crafted link can't put text on the page.
+  const decided = parseId(params.decided);
+
+  const stats = [
+    {
+      label: "Sentences not needing close review",
+      value: pct(metrics.matchedShare),
+      hint: "matched an earlier approval, last 30 days",
+    },
+    { label: "First-pass approval rate", value: pct(metrics.firstPass), hint: `of ${metrics.decided} decided assets` },
+    {
+      label: "Median time to decision",
+      value: metrics.medianMinutes === null ? "—" : `${Math.round(metrics.medianMinutes)} min`,
+      hint: "from opening an item to deciding",
+    },
+  ];
+
   return (
     <main className="mx-auto max-w-6xl px-6 py-8">
       <h1 className="text-lg font-semibold">Review queue</h1>
-      <p className="mt-2 text-sm text-slate-600">The prioritized queue is coming in the next milestone.</p>
+      {decided && (
+        <p className="mt-3 rounded-md bg-emerald-50 p-2 text-sm text-emerald-900">
+          Decision recorded for asset #{decided}. The submitter can see it now.
+        </p>
+      )}
+
+      <div className="mt-4 grid gap-3 sm:grid-cols-3">
+        {stats.map((s) => (
+          <div key={s.label} className="rounded-md border border-slate-200 bg-white p-3">
+            <div className="text-xs text-slate-500">{s.label}</div>
+            <div className="mt-1 text-2xl font-semibold tabular-nums">{s.value}</div>
+            <div className="text-xs text-slate-400">{s.hint}</div>
+          </div>
+        ))}
+      </div>
+
+      {items.length === 0 ? (
+        <p className="mt-6 text-sm text-slate-600">Nothing waiting for review.</p>
+      ) : (
+        <table className="mt-6 w-full overflow-hidden rounded-md border border-slate-200 bg-white text-sm">
+          <thead className="bg-slate-50 text-left text-xs text-slate-500">
+            <tr>
+              <th className="px-3 py-2 font-medium">Risk</th>
+              <th className="px-3 py-2 font-medium">Asset</th>
+              <th className="px-3 py-2 font-medium">Needs review</th>
+              <th className="px-3 py-2 font-medium">Open findings</th>
+              <th className="px-3 py-2 font-medium">Waiting</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-slate-100">
+            {items.map((a) => (
+              <tr key={a.id} className="hover:bg-slate-50">
+                <td className="px-3 py-2 align-top">
+                  <RiskLabel risk={a.riskLevel} />
+                  {a.fastLane && (
+                    <div className="mt-1">
+                      <span className="rounded bg-teal-50 px-1.5 py-0.5 text-[11px] font-medium text-teal-800 ring-1 ring-inset ring-teal-200">
+                        Fast lane
+                      </span>
+                    </div>
+                  )}
+                </td>
+                <td className="px-3 py-2 align-top">
+                  <Link href={`/review/${a.id}`} className="font-medium text-slate-900 hover:underline">
+                    {a.title}
+                  </Link>
+                  {a.versionNo > 1 && <span className="ml-2 text-xs text-slate-500">v{a.versionNo} · resubmitted</span>}
+                  <div>
+                    <AssetMeta product={a.product} channel={a.channel} partner={a.affiliatePartner} />
+                    <span className="text-xs text-slate-500"> · {a.submitterName}</span>
+                  </div>
+                </td>
+                <td className="px-3 py-2 align-top">
+                  <div className="tabular-nums">
+                    <span className="font-medium">{a.needReview}</span>
+                    <span className="text-slate-500"> of {a.totalSentences} sentences</span>
+                  </div>
+                  <div className="mt-1 h-1.5 w-28 overflow-hidden rounded bg-slate-200">
+                    <div
+                      className="h-full bg-teal-600"
+                      style={{ width: `${a.totalSentences ? (a.needReview / a.totalSentences) * 100 : 0}%` }}
+                    />
+                  </div>
+                </td>
+                <td className={cx("px-3 py-2 align-top tabular-nums", a.openBlockers ? "text-red-700" : "text-slate-600")}>
+                  {a.openFindings}
+                  {a.openBlockers > 0 && ` (${a.openBlockers} blocker${a.openBlockers > 1 ? "s" : ""})`}
+                </td>
+                <td className="px-3 py-2 align-top text-slate-500">{timeAgo(a.submittedAt)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
     </main>
   );
 }

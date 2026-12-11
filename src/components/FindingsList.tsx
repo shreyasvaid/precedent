@@ -1,4 +1,5 @@
 import { FIXED_RULES } from "@/rules";
+import type { ReactNode } from "react";
 import { cx, SeverityBadge } from "./ui";
 
 const RULE_TITLES = new Map(FIXED_RULES.map((r) => [r.id, r.title]));
@@ -17,7 +18,13 @@ export type ListedFinding = {
   dismissReason: string | null;
 };
 
-export function FindingsList({ findings }: { findings: ListedFinding[] }) {
+export function FindingsList({
+  findings,
+  actions,
+}: {
+  findings: ListedFinding[];
+  actions?: (finding: ListedFinding) => ReactNode; // reviewer controls, rendered under each finding
+}) {
   if (findings.length === 0) {
     return <p className="text-sm text-slate-600">No findings from the checks listed below.</p>;
   }
@@ -46,6 +53,7 @@ export function FindingsList({ findings }: { findings: ListedFinding[] }) {
             </p>
           )}
           {f.dismissReason && <p className="mt-1 text-xs text-slate-500">Dismissed: {f.dismissReason}</p>}
+          {actions && <div className="mt-2 border-t border-slate-100 pt-2">{actions(f)}</div>}
         </li>
       ))}
     </ol>
@@ -57,7 +65,8 @@ export function CheckedFor() {
     <p className="text-xs leading-5 text-slate-500">
       <span className="font-medium text-slate-600">Checked for:</span> {FIXED_RULES.map((r) => r.title).join("; ")}.{" "}
       <span className="font-medium text-slate-600">Not checked:</span> images, layout, how conspicuous disclosures are,
-      and overall impression (the reviewer judges these).
+      and overall impression (the reviewer judges these). These rules are a simplified, representative set for this demo,
+      not legal advice.
     </p>
   );
 }

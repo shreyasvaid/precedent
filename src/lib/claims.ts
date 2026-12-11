@@ -49,8 +49,8 @@ export function segment(text: string): Claim[] {
   return claims;
 }
 
-const ZERO_WIDTH = /[​-‍⁠﻿­]/g;
-const NUMBER = /\d[\d,]*(?:\.\d+)?/g;
+const ZERO_WIDTH = /[\u200B-\u200D\u2060\uFEFF\u00AD]/g;
+const NUMBER = /\d+(?:,\d{3})*(?:\.\d+)?/g; // "40,000" is one number; "12, 24" is two
 
 // Exact form: same words and same numbers.
 // Note: NFKC turns a footnote "APR¹" into "APR1", which then counts as a number.
@@ -111,9 +111,17 @@ export type MatchedClaim = Claim & {
   precedent: PrecedentRef | null;
 };
 
+// Text whose look depends on special Unicode forms (superscripts, full-width or
+// styled letters) normalizes to the same hash as plain text, but reads
+// differently: "$1\u2070\u2070\u2070" vs "$1000". It never counts as a match.
+export function usesSpecialForms(sentence: string): boolean {
+  return sentence.normalize("NFKC") !== sentence.normalize("NFC");
+}
+
 export function matchClaims(text: string, key: ClaimKey, index: PrecedentIndex): MatchedClaim[] {
   return segment(text).map((claim) => {
     const { exactHash, templateHash } = hashClaim(claim.text, key);
+    if (usesSpecialForms(claim.text)) return { ...claim, exactHash, templateHash, match: "new", precedent: null };
     const exact = index.byExact.get(exactHash);
     if (exact) return { ...claim, exactHash, templateHash, match: "matched", precedent: exact };
     const template = index.byTemplate.get(templateHash);
@@ -135,12 +143,28 @@ export function numberChanges(before: string, after: string): { from: string; to
   return changes;
 }
 
-// Sentences that lean on context elsewhere (footnotes, "see terms") are never
-// stored as standalone precedents: they were only acceptable next to that context.
-const CONTEXT_DEPENDENT = /[*†‡¹²³⁴⁵⁶⁷⁸⁹]|\bsee (?:terms|below|details|disclosures?|footnotes?)\b/i;
+// Sentences that lean on context elsewhere (footnotes, "see terms", "terms
+// apply") are never stored as standalone precedents: they were only acceptable
+// next to that context. Checked on the NFKC form so styled marks are caught too.
+const CONTEXT_DEPENDENT = new RegExp(
+  [
+    String.raw`[*\u2020\u2021\u00A7\u00B9\u00B2\u00B3\u2070-\u2079\u2217]`,
+    String.raw`\(\d{1,2}\)|\[\d{1,2}\]|\^\d`,
+    String.raw`\b(?:see|view|read|review)\s+(?:the\s+|our\s+|full\s+|all\s+)*(?:terms|details|disclosures?|footnotes?|below|fine print)\b`,
+    String.raw`\b(?:terms|restrictions|conditions|exclusions|limitations)\s+(?:and\s+\w+\s+)?(?:may\s+)?apply\b`,
+  ].join("|"),
+  "i",
+);
+
+// A complete sentence ends in . ! or ? (optionally followed by a closing quote
+// or bracket). Anything else is a fragment: a line break inside a sentence, a
+// cut at "U.S.", a heading. Reusing a fragment could drop the qualifier that
+// made the original acceptable, so fragments are never stored.
+const ENDS_SENTENCE = /[.!?]["'\u2019\u201D)\]]?$/;
 
 export type EligibilityInput = {
   sentence: string;
+  nextSentence?: string | null; // the piece that follows it in the asset, if any
   hasFinding: boolean; // any finding on this sentence: open, accepted or dismissed
   assetHasHiddenText: boolean;
 };
@@ -148,10 +172,24 @@ export type EligibilityInput = {
 export function precedentEligibility(input: EligibilityInput): { eligible: boolean; reason?: string } {
   if (input.assetHasHiddenText) return { eligible: false, reason: "Asset contains hidden text" };
   if (input.hasFinding) return { eligible: false, reason: "Sentence had a finding" };
-  if (CONTEXT_DEPENDENT.test(input.sentence)) {
+  if (usesSpecialForms(input.sentence)) return { eligible: false, reason: "Uses special characters (superscripts, styled letters)" };
+  if (CONTEXT_DEPENDENT.test(input.sentence.normalize("NFKC"))) {
     return { eligible: false, reason: "Depends on a footnote or terms elsewhere" };
   }
+  if (!ENDS_SENTENCE.test(input.sentence.trim())) return { eligible: false, reason: "Not a complete sentence" };
+  if (input.nextSentence && /^[\p{Ll}]/u.test(input.nextSentence.trim())) {
+    return { eligible: false, reason: "Sentence continues on the next line" };
+  }
+  if (/\b(?:U\.S|Inc|Corp|Co|Ltd|e\.g|i\.e|etc|vs|approx)\.$/i.test(input.sentence.trim())) {
+    return { eligible: false, reason: "Ends at an abbreviation, so it may be part of a longer sentence" };
+  }
   return { eligible: true };
+}
+
+// Fingerprint of a whole version: its sentences, in order. Two versions with the
+// same fingerprint say exactly the same things in the same order.
+export function sequenceHash(exactHashes: string[]): string {
+  return sha256(exactHashes);
 }
 
 // Hash of the whole creative (text plus image bytes) that an approval binds to.

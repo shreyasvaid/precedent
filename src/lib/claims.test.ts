@@ -47,7 +47,7 @@ describe("segment", () => {
 
 describe("normalization", () => {
   it("ignores case, extra whitespace and zero-width characters", () => {
-    expect(normalizeExact("Check  your​ Rate")).toBe(normalizeExact("check your rate"));
+    expect(normalizeExact("Check  your\u200B Rate")).toBe(normalizeExact("check your rate"));
   });
 
   it("replaces numbers with a slot in the template form", () => {
@@ -125,5 +125,14 @@ describe("contentHash", () => {
   it("changes when the image changes, even if the text doesn't", () => {
     expect(contentHash("Same text", Buffer.from("a"))).not.toBe(contentHash("Same text", Buffer.from("b")));
     expect(contentHash("Same text")).not.toBe(contentHash("Same text", Buffer.from("")));
+  });
+});
+
+describe("number extraction (review fix)", () => {
+  it("keeps thousands separators but drops list commas", () => {
+    expect(numberChanges("Choose 12, 24 or 36 months. Up to $40,000.", "Choose 18, 24 or 36 months. Up to $45,000.")).toEqual([
+      { from: "12", to: "18" },
+      { from: "40,000", to: "45,000" },
+    ]);
   });
 });

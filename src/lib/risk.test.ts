@@ -1,7 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { computeRisk } from "./risk";
+import { computeRisk, effectiveMatch, type RiskInput } from "./risk";
 
-const base = { product: "personal_loan", isAffiliate: false, openFindings: [], claimMatches: ["matched" as const] };
+const base: RiskInput = {
+  product: "personal_loan",
+  isAffiliate: false,
+  openFindings: [],
+  claimMatches: ["matched"],
+  hasHiddenText: false,
+  matchesApprovedVersion: true,
+};
 
 describe("computeRisk", () => {
   it("is high with an open blocker", () => {
@@ -15,13 +22,34 @@ describe("computeRisk", () => {
   it("is medium with an open major, or new sentences from an affiliate", () => {
     expect(computeRisk({ ...base, openFindings: [{ ruleId: "X", severity: "major" }] }).riskLevel).toBe("medium");
     expect(computeRisk({ ...base, isAffiliate: true, claimMatches: ["new"] }).riskLevel).toBe("medium");
+    expect(computeRisk({ ...base, isAffiliate: true, claimMatches: ["numbers_changed"] }).riskLevel).toBe("medium");
   });
 
-  it("fast-lanes only clean, fully matched, in-house assets", () => {
+  it("is low for clean in-house copy, even if it's new", () => {
+    expect(computeRisk({ ...base, claimMatches: ["new"], matchesApprovedVersion: false }).riskLevel).toBe("low");
+  });
+
+  it("fast-lanes only a clean, in-house resend of a whole approved version", () => {
     expect(computeRisk(base)).toEqual({ riskLevel: "low", fastLane: true });
-    expect(computeRisk({ ...base, claimMatches: ["matched", "numbers_changed"] }).fastLane).toBe(false);
-    expect(computeRisk({ ...base, isAffiliate: true }).fastLane).toBe(false);
-    expect(computeRisk({ ...base, openFindings: [{ ruleId: "X", severity: "minor" }] }).fastLane).toBe(false);
-    expect(computeRisk({ ...base, claimMatches: [] }).fastLane).toBe(false);
+  });
+
+  it.each<[string, Partial<RiskInput>]>([
+    ["a sentence is new or changed", { claimMatches: ["matched", "numbers_changed"] }],
+    ["every sentence matches but not as one approved version (dropped or reordered)", { matchesApprovedVersion: false }],
+    ["it comes from an affiliate", { isAffiliate: true }],
+    ["any finding is open", { openFindings: [{ ruleId: "X", severity: "minor" }] }],
+    ["it had hidden text, even if that finding was dismissed", { hasHiddenText: true }],
+    ["it has no sentences", { claimMatches: [] }],
+  ])("no Fast lane when %s", (_label, change) => {
+    expect(computeRisk({ ...base, ...change }).fastLane).toBe(false);
+  });
+});
+
+describe("effectiveMatch", () => {
+  it("treats a match to a revoked precedent as new", () => {
+    expect(effectiveMatch("matched", new Date())).toBe("new");
+    expect(effectiveMatch("numbers_changed", new Date())).toBe("new");
+    expect(effectiveMatch("matched", null)).toBe("matched");
+    expect(effectiveMatch("new", null)).toBe("new");
   });
 });

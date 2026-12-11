@@ -1,0 +1,1 @@
+ALTER TABLE "versions" ADD COLUMN "sequence_hash" text;

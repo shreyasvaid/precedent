@@ -1,0 +1,58 @@
+// Reviewer controls as plain server-rendered forms: they work without JavaScript.
+import { revokePrecedent, setFindingStatus } from "@/app/actions";
+import { DISMISS_REASONS } from "@/lib/review";
+import type { ListedFinding } from "./FindingsList";
+import { button, input } from "./ui";
+
+const small = "rounded border px-2 py-0.5 text-xs font-medium";
+
+export function FindingControls({ finding }: { finding: ListedFinding }) {
+  if (finding.reviewerStatus !== "open") {
+    return (
+      <form action={setFindingStatus}>
+        <input type="hidden" name="findingId" value={finding.id} />
+        <input type="hidden" name="status" value="open" />
+        <button className={`${small} border-slate-300 text-slate-700 hover:bg-slate-50`}>Reopen</button>
+      </form>
+    );
+  }
+  return (
+    <div className="flex flex-wrap items-start gap-2">
+      <form action={setFindingStatus}>
+        <input type="hidden" name="findingId" value={finding.id} />
+        <input type="hidden" name="status" value="accepted" />
+        <button className={`${small} border-red-300 bg-red-50 text-red-800 hover:bg-red-100`}>Accept</button>
+      </form>
+      <form action={setFindingStatus} className="flex flex-wrap items-center gap-1">
+        <input type="hidden" name="findingId" value={finding.id} />
+        <input type="hidden" name="status" value="dismissed" />
+        <select name="reason" required defaultValue="" className="rounded border border-slate-300 px-1 py-0.5 text-xs" aria-label="Dismiss reason">
+          <option value="" disabled>
+            Dismiss because…
+          </option>
+          {DISMISS_REASONS.map((r) => (
+            <option key={r} value={r}>
+              {r}
+            </option>
+          ))}
+        </select>
+        <input name="reasonNote" placeholder="note (for Other)" className="w-28 rounded border border-slate-300 px-1 py-0.5 text-xs" maxLength={300} />
+        <button className={`${small} border-slate-300 text-slate-700 hover:bg-slate-50`}>Dismiss</button>
+      </form>
+    </div>
+  );
+}
+
+export function RevokeForm({ precedentId, assetId }: { precedentId: number; assetId: number }) {
+  return (
+    <details className="mt-1">
+      <summary className="cursor-pointer text-xs text-slate-500 hover:text-slate-800">Revoke this precedent</summary>
+      <form action={revokePrecedent} className="mt-1 flex gap-1">
+        <input type="hidden" name="precedentId" value={precedentId} />
+        <input type="hidden" name="assetId" value={assetId} />
+        <input name="reason" required maxLength={300} placeholder="Why? (logged)" className={`${input} py-0.5 text-xs`} />
+        <button className={`${button.secondary} py-0.5 text-xs`}>Revoke</button>
+      </form>
+    </details>
+  );
+}

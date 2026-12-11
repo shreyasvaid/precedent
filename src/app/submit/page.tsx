@@ -21,7 +21,7 @@ export default async function SubmitPage() {
             <li>Fixed rules check the copy in under a second.</li>
             <li>Sentences compliance has already approved are recognized.</li>
             <li>You fix any findings and re-run, then submit.</li>
-            <li>A reviewer only needs to read what&apos;s new.</li>
+            <li>The reviewer can focus first on what&apos;s new.</li>
           </ol>
           <CheckedFor />
         </aside>
