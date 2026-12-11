@@ -100,7 +100,7 @@
 - **Sentences not needing close review:** matched sentences as a share of all sentences in versions submitted in the window. Each resubmitted version is counted again, and numbers-changed sentences count as needing review.
 - **First-pass approval rate:** among assets whose *first* decision falls in the window, the share where that first decision was an approval.
 - **Median time to decision:** median minutes from the deciding reviewer's first opening of that version to the decision.
-  - An "open" is recorded when the review page is rendered while the asset is in review, even if the reviewer only glanced at it.
+  - An "open" is recorded once the review page is actually shown in the reviewer's browser while the asset is in review (background prefetches don't count), even if the reviewer only glanced at it.
   - Opens by other reviewers are ignored.
 - After the demo is loaded, these numbers include the seeded, backdated history, and the queue says so ("Includes demo data").
 

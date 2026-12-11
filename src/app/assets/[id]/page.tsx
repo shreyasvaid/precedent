@@ -1,7 +1,6 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { PageSkeleton } from "@/components/PageSkeleton";
-import { eq } from "drizzle-orm";
 import { notFound } from "next/navigation";
 import { submitForReview } from "@/app/actions";
 import { AssetText, MatchLegend } from "@/components/AssetText";
@@ -10,10 +9,9 @@ import { CheckedFor, FindingsList } from "@/components/FindingsList";
 import { orderFindings } from "@/components/findings";
 import { RecheckForm } from "@/components/RecheckForm";
 import { AssetMeta, button, CreativeImage, cx, StatusBadge, timeAgo } from "@/components/ui";
-import { getDb } from "@/db/client";
-import { assets } from "@/db/schema";
 import { effectiveAiStatus, getAssetDetail } from "@/lib/assets";
 import { parseId } from "@/lib/ids";
+import { RecordView } from "@/components/RecordView";
 import { requireUser } from "@/lib/session";
 
 // The AI pass is triggered from this page as a server action; give it room.
@@ -28,9 +26,6 @@ async function AssetContent({ params }: PageProps<"/assets/[id]">) {
   const { asset, current, claims, decisions } = detail;
 
   // Viewing the asset clears the "New feedback" badge.
-  if (asset.hasUpdateForSubmitter) {
-    await getDb().update(assets).set({ hasUpdateForSubmitter: false }).where(eq(assets.id, asset.id));
-  }
 
   const findings = orderFindings(detail.findings);
   const open = findings.filter((f) => f.reviewerStatus !== "dismissed");
@@ -43,6 +38,7 @@ async function AssetContent({ params }: PageProps<"/assets/[id]">) {
 
   return (
     <main className="mx-auto max-w-6xl px-6 py-8">
+      {asset.hasUpdateForSubmitter && <RecordView kind="feedback" assetId={asset.id} />}
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <div className="flex items-center gap-2">

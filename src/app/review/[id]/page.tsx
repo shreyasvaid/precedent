@@ -14,9 +14,10 @@ import { FindingControls, RevokeForm } from "@/components/ReviewControls";
 import { AssetMeta, button, CreativeImage, cx, input, RiskLabel, StatusBadge, timeAgo } from "@/components/ui";
 import { numberChanges, precedentEligibility } from "@/lib/claims";
 import { overlaps } from "@/lib/preflight";
-import { getReviewDetail, recordReviewOpen } from "@/lib/queue";
+import { getReviewDetail } from "@/lib/queue";
 import { parseId } from "@/lib/ids";
 import { approvalBlockers, reviewErrorMessage } from "@/lib/review";
+import { RecordView } from "@/components/RecordView";
 import { requireUser } from "@/lib/session";
 
 const dateFmt = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric" });
@@ -41,7 +42,6 @@ async function ReviewContent({ params, searchParams }: PageProps<"/review/[id]">
   }
   const { current, previous, claims, decisions, assessment } = detail;
   const inReview = asset.status === "in_review";
-  if (inReview) await recordReviewOpen(asset.id, current.id, reviewer.id);
 
   const findings = orderFindings(detail.findings);
   const needReview = claims.filter((c) => c.match !== "matched").length;
@@ -72,6 +72,7 @@ async function ReviewContent({ params, searchParams }: PageProps<"/review/[id]">
 
   return (
     <main className="mx-auto max-w-7xl px-6 py-8">
+      {inReview && <RecordView kind="review-open" assetId={asset.id} versionId={current.id} />}
       <Link href="/queue" className="text-xs text-teal-700 hover:underline">
         ← Queue
       </Link>

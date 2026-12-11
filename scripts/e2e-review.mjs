@@ -113,8 +113,13 @@ ok(/Inbox\s*\d+\s*unread/.test(text(mine.html)), "the header shows unread inbox 
 let inbox = await get("/inbox", maya.cookie);
 let msg = inboxMessage(inbox.html, `Changes requested: "${a.title}" (v1)`);
 ok(msg.includes("Remove the guarantee.") && msg.includes("☐") && msg.includes("New"), "inbox: the changes-requested email has the note and a checklist");
+// Without JavaScript nothing is marked read just by loading the page (a browser
+// marks it read once shown); the "Mark all as read" button works without it.
 inbox = await get("/inbox", maya.cookie);
-ok(!inboxMessage(inbox.html, `Changes requested: "${a.title}" (v1)`).includes("New"), "inbox: messages are marked read once seen");
+ok(inboxMessage(inbox.html, `Changes requested: "${a.title}" (v1)`).includes("New"), "inbox: loading the page alone (like a prefetch) doesn't mark it read");
+await post("/inbox", formFields(inbox.html, "Mark all as read"), maya.cookie);
+inbox = await get("/inbox", maya.cookie);
+ok(!inboxMessage(inbox.html, `Changes requested: "${a.title}" (v1)`).includes("New"), "inbox: Mark all as read marks it read");
 ok(!text((await get("/inbox", jordan.cookie)).html).includes(`Changes requested: "${a.title}`), "inbox: another persona can't see it");
 let assetPage = await get(a.path, maya.cookie);
 ok(text(assetPage.html).includes("Remove the guarantee."), "submitter sees the reviewer's note");

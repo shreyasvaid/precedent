@@ -4,7 +4,7 @@
 // direct POST, not only through the UI. Every state change locks the asset row
 // and re-checks its state inside the transaction, so double clicks and two
 // reviewers acting at once can't both succeed.
-import { and, desc, eq, inArray, isNull } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull, isNull } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
@@ -13,11 +13,12 @@ import { CHANNELS, PRODUCTS, RATE_SHEET_VERSION } from "@/config/products";
 import { getDb } from "@/db/client";
 import { assets, checkRuns, claims, decisions, findings, precedents, users, versions } from "@/db/schema";
 import { logAudit } from "@/lib/audit";
-import { notifyDecision, notifyResubmitted } from "@/lib/notifications";
+import { markAllRead, notifyDecision, notifyResubmitted } from "@/lib/notifications";
 import { assessVersions } from "@/lib/assessment";
 import { ActionError, effectiveAiStatus, latestCheckRun, latestVersion, lockAsset, recomputeAsset, saveCheck } from "@/lib/assets";
 import { channelGroupOf, contentHash, precedentEligibility } from "@/lib/claims";
 import { parseId } from "@/lib/ids";
+import { recordReviewOpen } from "@/lib/queue";
 import { tourDestination } from "@/lib/tour";
 import { parseLaunchDate } from "@/lib/sla";
 import { readUploadedImage } from "@/lib/image";
@@ -880,5 +881,54 @@ export async function approveFastLane(formData: FormData) {
     }
   }
   redirect(`/queue?batchApproved=${approved}&batchSkipped=${skipped}`);
+}
+
+// "Seen" records, written after a page is actually shown (see RecordView), never
+// during render: a background prefetch would otherwise count as a visit. Each
+// kind is re-checked against the caller like any other action.
+const viewSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("inbox") }),
+  z.object({ kind: z.literal("feedback"), assetId: z.number().int().positive() }),
+  z.object({ kind: z.literal("review-open"), assetId: z.number().int().positive(), versionId: z.number().int().positive() }),
+]);
+export type ViewInput = z.infer<typeof viewSchema>;
+
+export async function recordView(raw: ViewInput) {
+  const user = await getCurrentUser();
+  const input = viewSchema.safeParse(raw);
+  if (!user || !input.success) return;
+  const view = input.data;
+  if (view.kind === "inbox") {
+    await markAllRead(user.id);
+    return;
+  }
+  if (view.kind === "feedback") {
+    if (user.role !== "submitter") return;
+    await getDb()
+      .update(assets)
+      .set({ hasUpdateForSubmitter: false })
+      .where(and(eq(assets.id, view.assetId), eq(assets.submitterId, user.id), eq(assets.hasUpdateForSubmitter, true)));
+    return;
+  }
+  if (user.role !== "reviewer") return;
+  // Only the latest submitted version of an item in review counts as opened.
+  const [asset] = await getDb().select({ status: assets.status }).from(assets).where(eq(assets.id, view.assetId));
+  if (asset?.status !== "in_review") return;
+  const [latest] = await getDb()
+    .select({ id: versions.id })
+    .from(versions)
+    .where(and(eq(versions.assetId, view.assetId), isNotNull(versions.submittedAt)))
+    .orderBy(desc(versions.versionNo))
+    .limit(1);
+  if (latest?.id !== view.versionId) return;
+  await recordReviewOpen(view.assetId, view.versionId, user.id);
+}
+
+// The inbox's "Mark all as read" button (also works without JavaScript).
+export async function markInboxRead() {
+  const user = await getCurrentUser();
+  if (!user) redirect("/");
+  await markAllRead(user.id);
+  redirect("/inbox");
 }
 

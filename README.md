@@ -9,7 +9,7 @@
 > - **What I built:** one workspace where marketers pre-check an ad (copy or a banner image) before it reaches compliance, reviewers work a risk-prioritized queue, and the record keeps itself.
 > - **What's different:** every approval adds its sentences to a library, so the next variant of an ad shows reviewers only what's new ("3 of 22 sentences need review"). It gets faster the more the team approves. The AI can only add findings, never approve; approvals bind to the exact version; every action lands in an append-only audit log.
 > - **Try it:** **https://precedent-mu.vercel.app** with no setup: pick a persona. A five-minute path is [below](#try-it).
-> - **Evidence:** 338 unit tests, run in CI on every push, plus 144 end-to-end checks against a separate test database; an eval where rules alone score 100% precision and 71% recall, and rules plus AI score 100% and 100% across three runs (28 cases).
+> - **Evidence:** 338 unit tests, run in CI on every push, plus 145 end-to-end checks against a separate test database; an eval where rules alone score 100% precision and 71% recall, and rules plus AI score 100% and 100% across three runs (28 cases).
 
 ![The review queue: risk-sorted, with how many sentences each item actually needs read](docs/screenshots/1-queue.png)
 
@@ -351,7 +351,7 @@ Full threat model, what each control proves, and its limits: [docs/security.md](
 ## Evidence
 
 - **338 unit tests** (`npm test`): every rule with positive and negative cases and pinned severities, the two review corpora, sentence matching and hashing, risk and Fast lane, decision gates, AI post-processing, image handling, CSV safety, import planning.
-- **144 end-to-end checks** in seven scripts that drive the real forms and server actions against a server on a separate test database, as the restricted app role: the full review loop with its notifications, claims and take-overs, deadlines, batch Fast lane approval, "resolved in v2", the home-page tour, concurrent decisions and double submits, revoke races, stale pages, real AI calls, image uploads, the demo reset, import and exports.
+- **145 end-to-end checks** in seven scripts that drive the real forms and server actions against a server on a separate test database, as the restricted app role: the full review loop with its notifications, claims and take-overs, deadlines, batch Fast lane approval, "resolved in v2", the home-page tour, concurrent decisions and double submits, revoke races, stale pages, real AI calls, image uploads, the demo reset, import and exports.
 - **CI** ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)): typecheck, lint, unit tests and a production build on every push and pull request, with no secrets needed.
 - **Database proofs:** `verify-app-role` (the app can't alter the record), `verify-audit-trigger` (append-only, chain links, an owner's edit is detected), `verify-audit-chain` (follows every link).
 - **Eval** (`npm run eval`, [evals/results.md](evals/results.md)): 28 labeled cases (clean ads, rule violations, AI judgment calls, injection pairs, evasion attempts), rules-only vs rules + AI, three AI runs with the cache off:

@@ -4,7 +4,9 @@ import { Suspense } from "react";
 import { PageSkeleton } from "@/components/PageSkeleton";
 import { button, cx, timeAgo } from "@/components/ui";
 import { demoAddress } from "@/lib/emails";
-import { listInbox, markAllRead } from "@/lib/notifications";
+import { listInbox } from "@/lib/notifications";
+import { markInboxRead } from "@/app/actions";
+import { RecordView } from "@/components/RecordView";
 import { requireUser } from "@/lib/session";
 
 const KIND_LABEL = { approved: "Approved", changes_requested: "Changes requested", resubmitted: "Resubmitted" } as const;
@@ -17,12 +19,19 @@ const KIND_STYLE = {
 async function InboxContent() {
   const user = await requireUser();
   const messages = await listInbox(user.id);
-  // Read on view: the list below still shows which ones were new.
-  if (messages.some((m) => !m.readAt)) await markAllRead(user.id);
+  // Marked read once the page is actually shown (RecordView); the list still shows which ones were new.
   const unread = messages.filter((m) => !m.readAt).length;
   return (
     <main className="mx-auto max-w-3xl px-6 py-8">
-      <h1 className="text-lg font-semibold">Inbox{unread > 0 && <span className="ml-2 text-sm font-normal text-slate-500">{unread} new</span>}</h1>
+      {unread > 0 && <RecordView kind="inbox" />}
+      <div className="flex items-center justify-between">
+        <h1 className="text-lg font-semibold">Inbox{unread > 0 && <span className="ml-2 text-sm font-normal text-slate-500">{unread} new</span>}</h1>
+        {unread > 0 && (
+          <form action={markInboxRead}>
+            <button className="text-xs text-slate-600 underline hover:text-slate-900">Mark all as read</button>
+          </form>
+        )}
+      </div>
       <p className="mt-2 rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-600">
         These are the emails Precedent sends when a review needs your attention. This demo has no mail server, so they&apos;re
         delivered here instead of to a real address; in production the same messages go out by email or Slack.

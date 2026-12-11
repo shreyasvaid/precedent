@@ -27,7 +27,7 @@
 - No reject decision, comments, queue filters or keyboard shortcuts. Notifications are delivered to an in-app inbox; nothing is emailed.
 - Deadlines skip weekends but not holidays, and are computed in UTC. Claims are soft: anyone can take over (logged), and nothing auto-assigns new items.
 - The "New feedback" badge clears when the submitter opens the asset.
-- Opening the review page records a review-open row, opening an asset clears its badge, and opening the inbox marks its messages read: all writes during a page render.
+- "Seen" records (inbox read, feedback badge cleared, review opened) are written by the browser once a page is actually shown, so Next's background prefetches don't count as visits. Without JavaScript, only the inbox's **Mark all as read** button records anything, and review opens aren't recorded.
 - **HTTP status codes while streaming:** pages render inside Suspense boundaries, so a not-found page or an in-page redirect (for example, the wrong role for a page) arrives with HTTP 200 and the 404 page or a client-side redirect. Requests with no valid cookie get a real 307 from `src/proxy.ts`.
 - **Log noise:** the first database connection opened inside a server action makes Next log a "blocking-prerender-crypto" error, because the Neon driver generates random bytes for its WebSocket handshake. The request succeeds; nothing reaches the user.
 
