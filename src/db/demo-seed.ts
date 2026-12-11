@@ -16,7 +16,7 @@ import { overlaps } from "@/lib/preflight";
 import { runFixedRules, type RuleFinding } from "@/rules";
 import { imageTextFindings } from "@/rules/image-text";
 import type { LlmFinding } from "@/lib/llm/schema";
-import type { Db } from "./client";
+import type { Db, Tx } from "./client";
 import { DEMO_USERS } from "./demo-users";
 import { assets, auditEvents, checkRuns, claims, decisions, findings, precedents, reviewOpens, users, versions } from "./schema";
 
@@ -373,7 +373,15 @@ function demoAssets(banner: Buffer): AssetSpec[] {
 
 // ---------------------------------------------------------------- seeding
 
+// The whole reset runs in ONE transaction: if anything fails (a scenario check,
+// a timeout, a dropped connection), everything rolls back and the previous data
+// stays. TRUNCATE inside the transaction also makes a second, concurrent reset
+// wait for this one instead of interleaving with it.
 export async function seedDemo(db: Db): Promise<{ assets: number; precedents: number; auditEvents: number }> {
+  return db.transaction((tx) => seedInto(tx));
+}
+
+async function seedInto(db: Tx): Promise<{ assets: number; precedents: number; auditEvents: number }> {
   const banner = readFileSync(join(process.cwd(), "scripts/fixtures/banner.png"));
 
   // A clean slate. TRUNCATE needs the table owner; the row-level append-only
@@ -424,7 +432,11 @@ export async function seedDemo(db: Db): Promise<{ assets: number; precedents: nu
       const matched = matchClaims(v.text, { product: spec.product, channelGroup: channelGroupOf(spec.channel) }, index);
       const fixed: RuleFinding[] = [...runFixedRules(ctx), ...(v.imageText ? imageTextFindings(ctx, v.imageText) : [])];
       const sentences = matched.map((c) => ({ start: c.start, end: c.end, text: c.text, isNew: c.match !== "matched" }));
-      const ai = v.ai ? anchorFindings(v.text, sentences, v.ai.map((f) => ({ confidence: 0.9, ...f })), 0.6).findings : [];
+      // Same post-processing as the live AI pass: anchored, and nothing that
+      // repeats a fixed-rule finding on the same text.
+      const ai = (v.ai ? anchorFindings(v.text, sentences, v.ai.map((f) => ({ confidence: 0.9, ...f })), 0.6).findings : []).filter(
+        (a) => !fixed.some((f) => overlaps({ start: f.start, end: f.end }, { start: a.start!, end: a.end! })),
+      );
       const submittedAt = v.submittedHoursAgo !== undefined ? hoursAgo(v.submittedHoursAgo) : null;
       const checkedAt = hoursAgo((v.submittedHoursAgo ?? 0.5) + 0.2);
 
@@ -581,7 +593,13 @@ export async function seedDemo(db: Db): Promise<{ assets: number; precedents: nu
   check(of("fast-lane").fastLane, "the resend should be Fast lane");
   const findingCount = async (key: string) =>
     (await db.select({ n: sql<number>`count(*)::int` }).from(findings).where(eq(findings.versionId, latest.get(created[key])!.id)))[0].n;
-  for (const key of ["long-email", "fast-lane", "numbers-changed", "resubmitted"]) {
+  check(
+    (await db.select({ ruleId: findings.ruleId }).from(findings).where(eq(findings.versionId, latest.get(created["numbers-changed"])!.id))).some(
+      (f) => f.ruleId === "RATE_SHEET_MISMATCH",
+    ),
+    "the holiday post's 15-month intro period should be flagged against the rate sheet",
+  );
+  for (const key of ["long-email", "fast-lane", "resubmitted"]) {
     check((await findingCount(key)) === 0, `"${key}" should have no findings (it has ${await findingCount(key)})`);
   }
   check(!of("long-email").fastLane && !of("resubmitted").fastLane, "only the exact resend is Fast lane");

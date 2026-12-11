@@ -16,6 +16,8 @@ export function planImport(
   text: string,
   scope: { product: Product; channel: Channel; submitterType?: SubmitterType },
   index: PrecedentIndex,
+  // Sentences a reviewer revoked: an import can't quietly bring them back.
+  revoked: Map<string, string> = new Map(),
 ): ImportOutcome[] {
   const claims = matchClaims(text, { product: scope.product, channelGroup: channelGroupOf(scope.channel) }, index);
   const findings = runFixedRules({ text, product: scope.product, channel: scope.channel, submitterType: scope.submitterType ?? "in_house" });
@@ -23,6 +25,7 @@ export function planImport(
   const seen = new Set<string>();
   return claims.map((c, i): ImportOutcome => {
     if (c.match === "matched" || seen.has(c.exactHash)) return { sentence: c, result: "skip", reason: "Already in the library" };
+    if (revoked.has(c.exactHash)) return { sentence: c, result: "skip", reason: `Revoked earlier: ${revoked.get(c.exactHash)}` };
     const flagged = findings.find((f) => overlaps(f, c));
     if (flagged) return { sentence: c, result: "skip", reason: `Flagged by a rule (${flagged.ruleId})` };
     const { eligible, reason } = precedentEligibility({

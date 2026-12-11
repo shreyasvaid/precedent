@@ -78,6 +78,13 @@
       "when": 1796964274043,
       "tag": "0010_audit_chain_relink",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1796965645178,
+      "tag": "0011_decisions_append_only_and_chain_index",
+      "breakpoints": true
     }
   ]
 }

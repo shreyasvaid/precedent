@@ -1,5 +1,6 @@
-// Creates (or updates) the role the app connects as, with least privilege:
-// read/write on the app's tables, but on audit_events only INSERT and SELECT.
+// Creates (or updates) the role the app connects as: read/write on the app's
+// working tables, but only INSERT and SELECT on the record of what happened
+// (audit_events, decisions).
 // Not being the table owner, it also can't disable or drop the audit triggers
 // or TRUNCATE. Run as the owner after migrations (re-run after new tables):
 //   npx tsx scripts/setup-app-role.mts            production (DATABASE_URL_OWNER, else DATABASE_URL_UNPOOLED)
@@ -31,8 +32,13 @@ try {
   await db.query(`GRANT USAGE ON SCHEMA public TO ${ROLE}`);
   await db.query(`GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO ${ROLE}`);
   await db.query(`GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO ${ROLE}`);
-  // The audit log: append and read only.
-  await db.query(`REVOKE UPDATE, DELETE, TRUNCATE ON audit_events FROM ${ROLE}`);
+  // Tables and sequences created later by migrations (run as this owner) get the
+  // same grants automatically, so a new table doesn't break the app.
+  await db.query(`ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO ${ROLE}`);
+  await db.query(`ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO ${ROLE}`);
+  // The record of what happened: the audit log and decisions are append and read
+  // only. (Both also have append-only triggers; this is the second lock.)
+  await db.query(`REVOKE UPDATE, DELETE, TRUNCATE ON audit_events, decisions FROM ${ROLE}`);
   await db.query("COMMIT");
   console.log(`Role ${ROLE} ready on the ${test ? "test branch" : "production"} database.`);
 } catch (err) {

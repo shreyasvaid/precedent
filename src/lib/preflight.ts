@@ -1,7 +1,7 @@
 // The pre-flight check: fixed rules + precedent matching. The AI pass runs
 // separately, after the page loads (runAiCheck in src/app/actions.ts).
 // `preflight` is pure so it can be unit-tested; `loadPrecedentIndex` reads the DB.
-import { and, eq, isNull } from "drizzle-orm";
+import { and, eq, isNotNull, isNull } from "drizzle-orm";
 import { RATE_SHEET_VERSION, type Channel, type Product, type SubmitterType } from "@/config/products";
 import { getDb } from "@/db/client";
 import { precedents } from "@/db/schema";
@@ -61,4 +61,21 @@ export function overlaps(
 ): boolean {
   if (finding.start === null || finding.end === null) return false;
   return finding.start < claim.end && finding.end > claim.start;
+}
+
+// Sentences revoked from the library in this scope, with the reason: imports
+// refuse to bring them back.
+export async function loadRevokedHashes(product: Product, channel: Channel): Promise<Map<string, string>> {
+  const rows = await getDb()
+    .select({ exactHash: precedents.exactHash, reason: precedents.revokeReason })
+    .from(precedents)
+    .where(
+      and(
+        eq(precedents.product, product),
+        eq(precedents.channelGroup, channelGroupOf(channel)),
+        eq(precedents.rateSheetVersion, RATE_SHEET_VERSION),
+        isNotNull(precedents.revokedAt),
+      ),
+    );
+  return new Map(rows.map((r) => [r.exactHash, r.reason ?? "no reason given"]));
 }

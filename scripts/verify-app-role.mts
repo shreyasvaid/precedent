@@ -20,7 +20,9 @@ async function denied(sql: string): Promise<boolean> {
     await db.query(sql);
     return false;
   } catch (err) {
-    return /permission denied|must be owner|append-only/i.test((err as Error).message);
+    // Only a privilege error counts: the append-only triggers would also reject
+    // these statements, which would hide a missing REVOKE.
+    return /permission denied|must be owner/i.test((err as Error).message);
   } finally {
     await db.query("ROLLBACK TO SAVEPOINT s");
   }
@@ -38,6 +40,9 @@ try {
   ok(await denied("ALTER TABLE audit_events DISABLE TRIGGER audit_events_append_only"), "can't disable the append-only trigger");
   ok(await denied("DROP TRIGGER audit_events_hash_chain ON audit_events"), "can't drop the hash-chain trigger");
   ok(await denied("TRUNCATE assets"), "can't TRUNCATE app tables either (only the owner can reset the demo)");
+  ok(await denied("UPDATE decisions SET note = 'x'"), "can't UPDATE decisions");
+  ok(await denied("DELETE FROM decisions"), "can't DELETE decisions");
+  ok(await denied("ALTER TABLE decisions DISABLE TRIGGER decisions_append_only"), "can't disable the decisions trigger");
 } finally {
   await db.query("ROLLBACK").catch(() => undefined);
   db.release();

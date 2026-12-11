@@ -93,6 +93,16 @@ async function ReviewContent({ params, searchParams }: PageProps<"/review/[id]">
           </>
         )}
       </div>
+      {assessment.fastLaneSource && (
+        <p className="mt-3 rounded-md bg-teal-50 p-2 text-sm text-teal-900">
+          Fast lane: an exact resend of{" "}
+          <Link href={`/review/${assessment.fastLaneSource.assetId}`} className="font-medium underline">
+            &ldquo;{assessment.fastLaneSource.title}&rdquo;
+          </Link>
+          , approved {dateFmt.format(assessment.fastLaneSource.decidedAt)}. Same sentences in the same order, no findings. It still needs
+          your approval.
+        </p>
+      )}
       {error && (
         <p role="alert" className="mt-3 rounded-md bg-red-50 p-2 text-sm text-red-800">
           {error}

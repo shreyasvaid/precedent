@@ -113,3 +113,14 @@ describe("sentence helpers", () => {
     expect(nearby(text, 101, 103, 10)).toBe(text.slice(91, 113));
   });
 });
+
+describe("card intro period vs the rate sheet (review fix)", () => {
+  const card = { product: "credit_card" as const };
+  it("flags an intro period that isn't on the rate sheet", () => {
+    const f = run("0% intro APR on purchases for 15 months, then a variable APR of 20.24% to 29.24%.", card).filter((x) => x.ruleId === "RATE_SHEET_MISMATCH");
+    expect(f.map((x) => x.explanation)).toEqual([expect.stringMatching(/intro period of 15 months/)]);
+  });
+  it("accepts the rate sheet's intro period", () => {
+    expect(ids("0% intro APR on purchases for 12 months, then a variable APR of 20.24% to 29.24%.", card)).not.toContain("RATE_SHEET_MISMATCH");
+  });
+});

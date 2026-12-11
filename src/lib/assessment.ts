@@ -18,6 +18,8 @@ export type Assessment = {
   // Ids of sentences shown as approved-before, so a decision can be refused if
   // that set changed (e.g. a precedent was revoked) after the page was loaded.
   matchedFingerprint: string;
+  // For a Fast lane item: the approved asset it's an exact resend of.
+  fastLaneSource: { assetId: number; title: string; decidedAt: Date } | null;
 };
 
 export async function assessVersions(db: Db | Tx, versionIds: number[]): Promise<Map<number, Assessment>> {
@@ -57,9 +59,16 @@ export async function assessVersions(db: Db | Tx, versionIds: number[]): Promise
   const fingerprints = [...new Set(versionRows.map((v) => v.sequenceHash).filter((h): h is string => Boolean(h)))];
   const approvedRows = fingerprints.length
     ? await db
-        .select({ sequenceHash: versions.sequenceHash, contentHash: decisions.contentHash })
+        .select({
+          sequenceHash: versions.sequenceHash,
+          contentHash: decisions.contentHash,
+          assetId: decisions.assetId,
+          title: assets.title,
+          decidedAt: decisions.createdAt,
+        })
         .from(decisions)
         .innerJoin(versions, eq(versions.id, decisions.versionId))
+        .innerJoin(assets, eq(assets.id, decisions.assetId))
         .where(and(eq(decisions.decision, "approved"), inArray(versions.sequenceHash, fingerprints)))
     : [];
   const approved = new Set(approvedRows.map((r) => r.sequenceHash));
@@ -96,6 +105,11 @@ export async function assessVersions(db: Db | Tx, versionIds: number[]): Promise
         .map((c) => c.id)
         .sort((a, b) => a - b)
         .join(","),
+      fastLaneSource: (() => {
+        if (!fastLane) return null;
+        const src = approvedRows.find((r) => (v.hasImage ? r.contentHash === v.contentHash : r.sequenceHash === v.sequenceHash));
+        return src ? { assetId: src.assetId, title: src.title, decidedAt: src.decidedAt } : null;
+      })(),
     });
   }
   return result;

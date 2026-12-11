@@ -24,7 +24,7 @@ import { judge, llmEnabled } from "@/lib/llm";
 import { PROMPT_VERSION } from "@/lib/llm/prompt";
 import { clientIp, takeLlmBudget } from "@/lib/ratelimit";
 import { planImport } from "@/lib/import";
-import { loadPrecedentIndex, overlaps, preflight } from "@/lib/preflight";
+import { loadPrecedentIndex, loadRevokedHashes, overlaps, preflight } from "@/lib/preflight";
 import { imageTextFindings } from "@/rules/image-text";
 import { approvalBlockers, DISMISS_REASONS, requestChangesBlockers } from "@/lib/review";
 import { encodeSession, getCurrentUser } from "@/lib/session";
@@ -106,7 +106,10 @@ async function readImageText(image: { bytes: Buffer; mime: string }): Promise<Im
   const budget = await takeLlmBudget(await clientIp());
   if (!budget.ok) return { ok: false, message: "Too many AI requests right now. Paste the copy, or try again in a minute." };
   const extracted = await extractText(image.bytes, image.mime);
-  if (extracted.status !== "ok") return { ok: false, message: "Reading the image failed. Try again, or paste the copy instead." };
+  if (extracted.status !== "ok") {
+    const busy = extracted.error === "rate_limited";
+    return { ok: false, message: busy ? "The AI service is busy right now. Try again in a minute, or paste the copy instead." : "Reading the image failed. Try again, or paste the copy instead." };
+  }
   const text = String(normalizeLineBreaks(extracted.text)).replace(new RegExp(CONTROL_CHAR, "g"), "").trim();
   if (!text) return { ok: false, message: "No text was found in the image. Paste the copy instead." };
   return { ok: true, text: text.slice(0, MAX_CONTENT) };
@@ -710,9 +713,11 @@ export async function importApprovedCopy(_prev: ImportState, formData: FormData)
   if (!parsed.success) return { error: parsed.error.issues[0].message, values: fields };
   const { product, channel, note, text } = parsed.data;
 
-  const plan = planImport(text, { product, channel }, await loadPrecedentIndex(product, channel));
+  const [index, revoked] = await Promise.all([loadPrecedentIndex(product, channel), loadRevokedHashes(product, channel)]);
+  const plan = planImport(text, { product, channel }, index, revoked);
   const toImport = plan.filter((o) => o.result === "import").map((o) => o.sentence);
-  let imported = 0;
+  let added: { id: number; exactHash: string; text: string }[] = [];
+  let result: ImportState = undefined;
   await getDb().transaction(async (tx) => {
     if (toImport.length) {
       const rows = await tx
@@ -731,18 +736,25 @@ export async function importApprovedCopy(_prev: ImportState, formData: FormData)
           })),
         )
         .onConflictDoNothing({ target: precedents.exactHash, where: isNull(precedents.revokedAt) })
-        .returning({ id: precedents.id });
-      imported = rows.length;
+        .returning({ id: precedents.id, exactHash: precedents.exactHash, text: precedents.exampleText });
+      added = rows;
     }
+    // A sentence another reviewer added a moment ago is skipped by the insert;
+    // say so rather than dropping it silently.
+    const addedHashes = new Set(added.map((r) => r.exactHash));
+    const raced = toImport.filter((c) => !addedHashes.has(c.exactHash));
+    const skipped = [
+      ...plan.flatMap((o) => (o.result === "skip" ? [{ text: o.sentence.text, reason: o.reason }] : [])),
+      ...raced.map((c) => ({ text: c.text, reason: "Added to the library by someone else just now" })),
+    ];
+    // The log records exactly what went in and what didn't.
     await logAudit(tx, {
       actorId: reviewer.id,
       type: "precedents_imported",
-      payload: { product, channel, note, imported, skipped: plan.length - toImport.length },
+      payload: { product, channel, note, imported: added.map((r) => ({ precedentId: r.id, text: r.text })), skipped },
     });
+    result = { imported: added.length, skipped };
   });
   revalidatePath("/precedents");
-  return {
-    imported,
-    skipped: plan.flatMap((o) => (o.result === "skip" ? [{ text: o.sentence.text, reason: o.reason }] : [])),
-  };
+  return result;
 }

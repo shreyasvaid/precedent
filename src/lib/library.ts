@@ -1,7 +1,7 @@
 // The precedent library as reviewers see it on /precedents.
 import { and, desc, eq, sql, type SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
-import type { Product } from "@/config/products";
+import { RATE_SHEET_VERSION, type Product } from "@/config/products";
 import { getDb } from "@/db/client";
 import { assets, claims, precedents, users } from "@/db/schema";
 
@@ -25,8 +25,11 @@ export async function listPrecedents(product?: Product) {
       revokedAt: precedents.revokedAt,
       revokeReason: precedents.revokeReason,
       revokerName: revoker.name,
-      // Sentences in other submissions that matched this precedent.
-      reuses: sql<number>`(select count(*)::int from ${claims} c where c.precedent_id = ${precedents.id})`,
+      // Approved under an older rate sheet: it no longer matches anything.
+      outdated: sql<boolean>`${precedents.rateSheetVersion} <> ${RATE_SHEET_VERSION}`,
+      // How many other assets reused this exact sentence.
+      reuses: sql<number>`(select count(distinct v.asset_id)::int from ${claims} c join versions v on v.id = c.version_id
+        where c.precedent_id = ${precedents.id} and c.match = 'matched')`,
     })
     .from(precedents)
     .innerJoin(approver, eq(approver.id, precedents.approvedBy))

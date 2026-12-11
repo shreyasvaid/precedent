@@ -188,7 +188,7 @@ export const rateSheetMismatch: Rule = {
   title: "APR outside the current rate sheet",
   severity: "blocker",
   source: "Company policy",
-  description: "Any APR stated must fall within the current rate sheet. Catches stale or mistyped offers.",
+  description: "Any APR stated (and a card's intro period) must match the current rate sheet. Catches stale or mistyped offers.",
   appliesTo: (ctx) => ctx.product === "personal_loan" || ctx.product === "credit_card",
   check(ctx) {
     const findings: RuleFinding[] = [];
@@ -218,6 +218,23 @@ export const rateSheetMismatch: Rule = {
             `Use a rate from the current rate sheet: ${allowed}.`,
           ),
         );
+      }
+      // A card's intro offer also has a length on the rate sheet.
+      if (ctx.product === "credit_card" && apr.value === RATE_SHEET.credit_card.intro.apr) {
+        const intro = RATE_SHEET.credit_card.intro;
+        const sentence = nearby(ctx.text, apr.start, apr.end, 160);
+        const stated = sentence.match(/\b(\d+)\s*(?:months?|mos?\b\.?|billing\s+cycles?)/i);
+        if (stated && Number(stated[1]) !== intro.months) {
+          findings.push(
+            spanFinding(
+              this,
+              ctx,
+              apr,
+              `The intro period of ${stated[1]} months isn't on the current rate sheet (${intro.apr}% intro APR for ${intro.months} months).`,
+              `Use the rate sheet's intro period: ${intro.months} months.`,
+            ),
+          );
+        }
       }
     }
     return findings;

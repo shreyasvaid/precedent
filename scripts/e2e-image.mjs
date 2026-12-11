@@ -103,6 +103,10 @@ ok((await get("/api/versions/abc/image", maya)).status === 404, "a bad id gets 4
 await post(banner.path, [...formFields(banner.html, "Re-run check"), ["content", "ClearPath Personal Loans\nCheck your rate in minutes.\nclearpath.example"]], maya);
 const edited = text((await get(banner.path, maya)).html);
 ok(edited.includes("edited by the submitter"), "edited extracted text is labeled as edited");
+ok(
+  edited.includes("Text doesn't match the image") && edited.includes("In the image"),
+  "editing the violations out of the text doesn't hide them: the image's own text is still checked",
+);
 await post(banner.path, formFields((await get(banner.path, maya)).html, "Submit for review"), maya);
 ok((await get(imageUrl(banner.versionId), jordan)).status === 200, "a reviewer can see the image once it's submitted");
 ok(text((await get(`/review/${banner.id}`, jordan)).html).includes("Submitted creative"), "the review page shows the creative beside the text");

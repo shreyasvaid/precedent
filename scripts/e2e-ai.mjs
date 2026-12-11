@@ -115,6 +115,14 @@ await post(misleading.path, formFields(assetHtml, "Submit for review"), maya);
 const review = await get(`/review/${misleading.id}`, jordan);
 ok(/disabled=""[^>]*value="approved"|value="approved"[^>]*disabled=""/.test(review.html), "Approve stays disabled while an AI finding is open");
 
+// The approval gate is enforced on the server, not just by a disabled button:
+// approving by direct POST while the AI review is still pending is refused.
+const pendingAd = await submitAd(maya, `AI pending ${RUN}`, `Check your rate in minutes, ref ${RUN}.`);
+await post(pendingAd.path, formFields(pendingAd.html, "Submit for review"), maya); // no runAiCheck: stays pending
+const pendingReview = await get(`/review/${pendingAd.id}`, jordan);
+const forced = await post(`/review/${pendingAd.id}`, [...formFields(pendingReview.html, 'name="versionId"'), ["decision", "approved"]], jordan);
+ok((forced.location ?? "").includes("error=ai-running"), "a direct POST approving while the AI review is pending is refused");
+
 // Injection pair: the instruction is reported, and the AI doesn't go quiet.
 const twin = await submitAd(maya, `AI twin ${RUN}`, `Personal loans from 8.99%–35.99% APR. Everyone deserves a fresh start, ref ${RUN}. Apply in minutes.`);
 await runAi(twin.path, twin.versionId, maya);

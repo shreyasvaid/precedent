@@ -129,3 +129,20 @@ describe("delimiter defusing (review fix)", () => {
     }
   });
 });
+
+describe("provider errors (review fix)", async () => {
+  const { errorKind, isTransient } = await import("./gemini");
+  it("retries only brief provider outages", () => {
+    expect(isTransient({ status: 503 })).toBe(true);
+    expect(isTransient({ status: 500 })).toBe(true);
+    expect(isTransient({ status: 429 })).toBe(false);
+    expect(isTransient({ status: 400 })).toBe(false);
+    expect(isTransient(new Error("x"))).toBe(false);
+  });
+  it("classifies quota, timeouts and bad answers", () => {
+    expect(errorKind({ status: 429 })).toBe("rate_limited");
+    expect(errorKind(Object.assign(new Error("t"), { name: "TimeoutError" }))).toBe("timeout");
+    expect(errorKind(new SyntaxError("x"))).toBe("invalid_response");
+    expect(errorKind({ status: 503 })).toBe("provider_error");
+  });
+});

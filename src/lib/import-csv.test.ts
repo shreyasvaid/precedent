@@ -38,3 +38,12 @@ describe("planImport", () => {
     expect(outcomes(`${s} Apply online today.\nApply online today.`, index)).toEqual(["Already in the library", "import", "Already in the library"]);
   });
 });
+
+describe("planImport and revoked sentences (review fix)", () => {
+  it("refuses to bring back a revoked sentence, with the reason", () => {
+    const s = "Check your rate in minutes.";
+    const { exactHash } = hashClaim(s, { product: "personal_loan", channelGroup: "email" });
+    const out = planImport(s, { product: "personal_loan", channel: "email" }, { byExact: new Map(), byTemplate: new Map() }, new Map([[exactHash, "Misleading"]]));
+    expect(out.map((o) => (o.result === "import" ? "import" : o.reason))).toEqual(["Revoked earlier: Misleading"]);
+  });
+});

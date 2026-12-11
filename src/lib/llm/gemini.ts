@@ -11,11 +11,19 @@ function getClient(): GoogleGenAI {
   return client;
 }
 
+// The provider was briefly unavailable or overloaded (HTTP 5xx): worth one retry.
+export function isTransient(err: unknown): boolean {
+  const status = (err as { status?: number })?.status;
+  return typeof status === "number" && status >= 500;
+}
+
 // Sorts a failed call into the three reasons shown to users.
-export function errorKind(err: unknown): "timeout" | "invalid_response" | "provider_error" {
+export function errorKind(err: unknown): "timeout" | "invalid_response" | "provider_error" | "rate_limited" {
   const name = (err as Error)?.name ?? "";
   if (name === "TimeoutError" || name === "AbortError") return "timeout";
   if (err instanceof SyntaxError) return "invalid_response"; // the answer wasn't JSON
+  // The provider's own quota (HTTP 429), e.g. the free tier's requests per minute.
+  if ((err as { status?: number })?.status === 429) return "rate_limited";
   return "provider_error";
 }
 

@@ -56,7 +56,7 @@ async function QueueContent({ searchParams }: PageProps<"/queue">) {
 
       {seeded && (
         <p className="mt-2 text-xs text-slate-600">
-          Includes demo data: fictional assets with backdated history, loaded {seeded.toLocaleDateString("en-US", { month: "short", day: "numeric" })}.
+          Includes demo data: fictional assets with backdated history, loaded {timeAgo(seeded)}.
         </p>
       )}
       <div className="mt-4 grid gap-3 sm:grid-cols-3">

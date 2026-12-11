@@ -6,7 +6,10 @@ import { createHash } from "node:crypto";
 import { eq } from "drizzle-orm";
 import { getDb } from "@/db/client";
 import { llmCache } from "@/db/schema";
-import { callGemini, errorKind } from "./gemini";
+import { callGemini, errorKind, isTransient } from "./gemini";
+
+const RETRY_PAUSE_MS = 800;
+const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 import { buildUserMessage, PROMPT_VERSION, SYSTEM_PROMPT, type PromptInput } from "./prompt";
 import { LlmOutputSchema, type LlmFinding } from "./schema";
 
@@ -48,7 +51,9 @@ export async function judge(
   }
   const timeoutMs = Number(process.env.LLM_TIMEOUT_MS ?? 10000);
   let lastError: JudgeError = "provider_error";
-  // One retry, for a timeout or an answer that doesn't match the schema.
+  let lastStatus: number | undefined;
+  // One retry, for a timeout, an answer that doesn't match the schema, or the
+  // provider being briefly overloaded (HTTP 5xx, after a short pause).
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
       const raw = await callGemini(model, SYSTEM_PROMPT, user, timeoutMs);
@@ -61,11 +66,16 @@ export async function judge(
       return { status: "ok", findings: parsed.data.findings, model, cached: false, latencyMs: Date.now() - started };
     } catch (err) {
       lastError = errorKind(err);
-      // Rate-limit and auth errors won't fix themselves on an immediate retry.
-      if (lastError === "provider_error") break;
+      lastStatus = (err as { status?: number })?.status;
+      if (isTransient(err)) {
+        await pause(RETRY_PAUSE_MS);
+        continue;
+      }
+      // Quota, auth and other provider errors won't fix themselves on a retry.
+      if (lastError === "provider_error" || lastError === "rate_limited") break;
     }
   }
-  // Log the category only: provider messages can echo request details.
-  console.error(`AI pass unavailable: ${lastError} (model ${model})`);
+  // Log the category and HTTP status only: provider messages can echo request details.
+  console.error(`AI pass unavailable: ${lastError}${lastStatus ? ` (HTTP ${lastStatus})` : ""} (model ${model})`);
   return { status: "unavailable", error: lastError, model, latencyMs: Date.now() - started };
 }

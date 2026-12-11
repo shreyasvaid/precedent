@@ -2,7 +2,7 @@
 // treated exactly like pasted copy: untrusted, checked by every rule, and shown
 // to the submitter to correct before it goes to compliance.
 import { z } from "zod";
-import { callGeminiWithImage, errorKind } from "./gemini";
+import { callGeminiWithImage, errorKind, isTransient } from "./gemini";
 import { llmModel } from "./index";
 
 const EXTRACT_PROMPT = `Transcribe ALL visible text in this marketing image, verbatim, in reading order,
@@ -15,13 +15,19 @@ const ExtractSchema = z.object({ text: z.string().max(8000) });
 
 export type ExtractResult =
   | { status: "ok"; text: string; model: string; latencyMs: number }
-  | { status: "unavailable"; error: "timeout" | "invalid_response" | "provider_error"; latencyMs: number };
+  | { status: "unavailable"; error: "timeout" | "invalid_response" | "provider_error" | "rate_limited"; latencyMs: number };
 
 export async function extractText(image: Buffer, mime: string): Promise<ExtractResult> {
   const model = llmModel();
   const started = Date.now();
   try {
-    const raw = await callGeminiWithImage(model, EXTRACT_PROMPT, image, mime, z.toJSONSchema(ExtractSchema), Number(process.env.LLM_TIMEOUT_MS ?? 10000) * 2);
+    const call = () => callGeminiWithImage(model, EXTRACT_PROMPT, image, mime, z.toJSONSchema(ExtractSchema), Number(process.env.LLM_TIMEOUT_MS ?? 10000) * 2);
+    // One retry after a short pause if the provider is briefly overloaded (HTTP 5xx).
+    const raw = await call().catch(async (err) => {
+      if (!isTransient(err)) throw err;
+      await new Promise((resolve) => setTimeout(resolve, 800));
+      return call();
+    });
     const parsed = ExtractSchema.safeParse(JSON.parse(raw));
     if (!parsed.success) return { status: "unavailable", error: "invalid_response", latencyMs: Date.now() - started };
     return { status: "ok", text: parsed.data.text.trim(), model, latencyMs: Date.now() - started };

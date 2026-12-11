@@ -28,7 +28,14 @@ export async function GET(_request: Request, ctx: RouteContext<"/api/export/[kin
     const submitter = alias(users, "submitter");
     const reviewer = alias(users, "reviewer");
     const rows = await db
-      .select({ d: decisions, a: assets, v: versions, submitter: submitter.name, reviewer: reviewer.name })
+      // Only the columns the export needs (never the stored image bytes).
+      .select({
+        d: decisions,
+        a: { id: assets.id, title: assets.title, product: assets.product, channel: assets.channel, affiliatePartner: assets.affiliatePartner },
+        v: { versionNo: versions.versionNo, submittedAt: versions.submittedAt },
+        submitter: submitter.name,
+        reviewer: reviewer.name,
+      })
       .from(decisions)
       .innerJoin(assets, eq(assets.id, decisions.assetId))
       .innerJoin(versions, eq(versions.id, decisions.versionId))

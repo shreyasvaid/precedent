@@ -18,7 +18,7 @@ async function PrecedentsContent({ searchParams }: PageProps<"/precedents">) {
   const params = await searchParams;
   const product = PRODUCTS.find((p) => p === params.product) as Product | undefined;
   const rows = await listPrecedents(product);
-  const live = rows.filter((r) => !r.revokedAt).length;
+  const live = rows.filter((r) => !r.revokedAt && !r.outdated).length;
   const error = reviewErrorMessage(params.error);
 
   return (
@@ -79,7 +79,7 @@ async function PrecedentsContent({ searchParams }: PageProps<"/precedents">) {
               <th className="px-3 py-2 font-medium">Sentence</th>
               <th className="px-3 py-2 font-medium">Applies to</th>
               <th className="px-3 py-2 font-medium">Approved</th>
-              <th className="px-3 py-2 font-medium">Reused</th>
+              <th className="px-3 py-2 font-medium">Reused in</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
@@ -87,6 +87,7 @@ async function PrecedentsContent({ searchParams }: PageProps<"/precedents">) {
               <tr key={r.id} className={cx(r.revokedAt && "bg-slate-50")}>
                 <td className="px-3 py-2 align-top">
                   <p className={cx(r.revokedAt ? "text-slate-500 line-through" : "text-slate-900")}>{r.text}</p>
+                  {r.outdated && !r.revokedAt && <p className="text-xs text-amber-800">Inactive: approved under an older rate sheet.</p>}
                   {r.revokedAt ? (
                     <p className="text-xs text-red-800">
                       Revoked {dateFmt.format(r.revokedAt)} by {r.revokerName}: {r.revokeReason}
@@ -111,7 +112,9 @@ async function PrecedentsContent({ searchParams }: PageProps<"/precedents">) {
                     </Link>
                   ) : null}
                 </td>
-                <td className="px-3 py-2 align-top tabular-nums text-slate-700">{r.reuses}</td>
+                <td className="px-3 py-2 align-top tabular-nums text-slate-700">
+                  {r.reuses} asset{r.reuses === 1 ? "" : "s"}
+                </td>
               </tr>
             ))}
           </tbody>
